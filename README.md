@@ -35,9 +35,11 @@ Turn a YouTube link, a song file or an `.srt` subtitle file into a timed lyric s
    ```
    python youtube_audio_helper.py
    ```
-3. Leave it running and paste a link into the site.
+3. It opens the converter at **http://127.0.0.1:47823**. Paste your link there and leave the helper's window open.
 
-The helper only listens on `127.0.0.1` (your own computer) and only answers this site. Prefer not to run it? Download the audio yourself and drop the file on the page:
+Why that address? Browsers increasingly block websites from talking to programs on your own computer. The helper serves this same converter page from its own address, so the two can always talk. (The GitHub site also tries to reach the helper directly, which works where the browser allows it.)
+
+The helper only listens on `127.0.0.1` (your own computer) and only answers this converter. Prefer not to run it? Download the audio yourself and drop the file on the page:
 
 ```
 yt-dlp -f "bestaudio[ext=m4a]/bestaudio" -o "%(title)s.%(ext)s" "LINK"

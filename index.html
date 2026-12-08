@@ -97,6 +97,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .helper-state .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
 .helper-state.on .dot { background: var(--ok); }
 .helper-state.off .dot { background: var(--warn); }
+.helper-state a { color: var(--accent); }
 .steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 13px; }
 .steps a, .pane a { color: var(--accent); }
 .cmd { display: flex; align-items: center; gap: 4px; margin-top: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 2px 2px 2px 8px; min-width: 0; }
@@ -315,14 +316,14 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
             <input type="url" id="ytUrl" placeholder="Paste a YouTube link" aria-label="YouTube link" autocomplete="off">
             <button class="btn primary" type="submit" id="ytGo">Get lyrics</button>
           </form>
-          <p class="helper-state" id="helperState"><span class="dot"></span><span id="helperText">Uses a small helper on your computer to fetch the audio</span></p>
+          <p class="helper-state" id="helperState"><span class="dot"></span><span><span id="helperText">Uses a small helper on your computer to fetch the audio</span> <a id="helperOpen" href="http://127.0.0.1:47823/" target="_blank" rel="noopener" hidden>If it’s running, open this page from the helper instead</a></span></p>
           <details class="paste" id="helperHow">
             <summary>Set up the YouTube helper (one time)</summary>
             <p class="fine">Browsers can't download from YouTube, so a small helper does it on your computer. It needs Python.</p>
             <ol class="steps">
               <li>Install yt-dlp:<div class="cmd"><code id="cmdPip">python -m pip install -U yt-dlp</code><button type="button" class="icon-btn" data-copy="cmdPip" aria-label="Copy command" title="Copy">⧉</button></div></li>
               <li><a href="helper/youtube_audio_helper.py" download="youtube_audio_helper.py">Download the helper</a>, then run it from the folder you saved it in:<div class="cmd"><code id="cmdRun">python youtube_audio_helper.py</code><button type="button" class="icon-btn" data-copy="cmdRun" aria-label="Copy command" title="Copy">⧉</button></div></li>
-              <li>Leave that window open and press <em>Get lyrics</em>. If your browser asks to let this site reach devices on your network, choose <em>Allow</em>: that's the helper on your own computer.</li>
+              <li>It opens this converter at <a href="http://127.0.0.1:47823/" target="_blank" rel="noopener">127.0.0.1:47823</a>. Paste your link there and leave the helper's window open.</li>
             </ol>
             <p class="fine">Rather not run a helper? Download the audio yourself, then drop the file on this page:</p>
             <div class="cmd"><code id="cmdYt">yt-dlp -f "bestaudio[ext=m4a]/bestaudio" -o "%(title)s.%(ext)s" "LINK"</code><button type="button" class="icon-btn" data-copy="cmdYt" aria-label="Copy command" title="Copy">⧉</button></div>
@@ -1919,7 +1920,9 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
   }
 
   /* ---------- YouTube helper ---------- */
-  var HELPER = 'http://127.0.0.1:47823';
+  // Opened from the helper itself (http://127.0.0.1:47823)? Then it's the same address and nothing can block it.
+  var ON_HELPER = location.port === '47823' && /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+  var HELPER = ON_HELPER ? location.origin : 'http://127.0.0.1:47823';
   var helperOk = null;
   function checkHelper() {
     var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 1800);
@@ -1930,7 +1933,8 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
         clearTimeout(t);
         var st = $('helperState');
         st.className = 'helper-state ' + (helperOk ? 'on' : 'off');
-        $('helperText').textContent = helperOk ? 'YouTube helper is running' : 'YouTube helper isn’t running yet';
+        $('helperText').textContent = helperOk ? 'YouTube helper is running' : 'Can’t reach the YouTube helper.';
+        $('helperOpen').hidden = helperOk || ON_HELPER;
         if (!helperOk && !load('helperSeen', false)) { $('helperHow').open = true; save('helperSeen', true); }
         return helperOk;
       });
@@ -1951,7 +1955,8 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
     checkHelper().then(function (ok) {
       if (!ok) {
         $('helperHow').open = true;
-        toast('Start the YouTube helper first, or download the audio with the command shown and drop the file here.', true);
+        toast(ON_HELPER ? 'The YouTube helper stopped. Start it again, then press Get lyrics.'
+          : 'Start the YouTube helper and use the page it opens, or download the audio with the command shown and drop the file here.', true);
         return;
       }
       var abort = new AbortController();

@@ -8,7 +8,9 @@ It only listens on 127.0.0.1 (this computer) and only answers the converter page
 
 Setup (one time):   python -m pip install -U yt-dlp
 Run:                python youtube_audio_helper.py
-Then paste a YouTube or YouTube Music link into the converter page.
+It opens the converter at http://127.0.0.1:47823 (served through this helper, so no
+browser can block the two from talking). Paste a YouTube or YouTube Music link there.
+Add --no-browser to skip opening a browser window.
 
 Only download audio you have the right to use.
 """
@@ -20,11 +22,21 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
+import urllib.request
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 HOST, PORT = "127.0.0.1", 47823
+# The converter page itself, fetched from the public site and served from this helper's address.
+SITE = os.environ.get("SRT_SITE", "https://meamdumy.github.io/srt-lyric-converter/")
+PAGE_FILES = {"/": ("index.html", "text/html; charset=utf-8"),
+              "/index.html": ("index.html", "text/html; charset=utf-8"),
+              "/whisper-worker.js": ("whisper-worker.js", "text/javascript; charset=utf-8"),
+              "/helper/youtube_audio_helper.py": ("helper/youtube_audio_helper.py", "text/x-python; charset=utf-8")}
+_site_cache = {}
 MAX_SECONDS = 30 * 60
 ALLOWED_ORIGINS = re.compile(
     r"^(https://meamdumy\.github\.io|https?://(localhost|127\.0\.0\.1)(:\d+)?)$"
@@ -48,6 +60,23 @@ def youtube_url(raw):
     if u.scheme not in ("http", "https") or (u.hostname or "").lower() not in YOUTUBE_HOSTS:
         return None
     return raw
+
+
+def site_file(name):
+    """The converter's own files, refreshed from the public site every 10 minutes."""
+    hit = _site_cache.get(name)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    try:
+        req = urllib.request.Request(SITE + name, headers={"User-Agent": "SRTLyricHelper/" + VERSION})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            body = r.read()
+        _site_cache[name] = (time.time(), body)
+        return body
+    except Exception:  # noqa: BLE001  offline: keep serving the last copy if there is one
+        if hit:
+            return hit[1]
+        raise
 
 
 def download(url, folder):
@@ -109,6 +138,23 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path)
         if self.headers.get("Origin") and not ALLOWED_ORIGINS.match(self.headers.get("Origin", "")):
             return self.reply_json(403, {"error": "This helper only answers the SRT Lyric Converter page."})
+        if path.path in PAGE_FILES:
+            name, ctype = PAGE_FILES[path.path]
+            try:
+                body = site_file(name)
+            except Exception as err:  # noqa: BLE001
+                msg = f"Couldn't load the converter from {SITE} ({err}). Check your internet connection."
+                body, ctype = msg.encode(), "text/plain; charset=utf-8"
+                self.send_response(502)
+            else:
+                self.send_response(200)
+            self.cors()
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path.path == "/status":
             return self.reply_json(200, {"ok": True, "helper": "srt-lyric-converter", "version": VERSION,
                                          "yt_dlp": getattr(yt_dlp.version, "__version__", "?")})
@@ -155,8 +201,11 @@ def main():
     except OSError:
         print(f"Port {PORT} is busy. Is the helper already running?")
         sys.exit(1)
-    print(f"SRT Lyric Converter helper {VERSION} is running on http://{HOST}:{PORT}")
-    print("Leave this window open and paste a YouTube link into the converter page. Press Ctrl+C to stop.")
+    app = f"http://{HOST}:{PORT}/"
+    print(f"SRT Lyric Converter helper {VERSION} is running.")
+    print(f"Open {app} and paste a YouTube link. Leave this window open; press Ctrl+C to stop.")
+    if "--no-browser" not in sys.argv:
+        threading.Timer(0.8, lambda: webbrowser.open(app)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
