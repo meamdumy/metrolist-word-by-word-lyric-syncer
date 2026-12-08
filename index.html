@@ -1,0 +1,1488 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%227%22%20fill%3D%22%2314171C%22%2F%3E%3Crect%20x%3D%226%22%20y%3D%229%22%20width%3D%2220%22%20height%3D%225%22%20rx%3D%222%22%20fill%3D%22%23F4C542%22%2F%3E%3Crect%20x%3D%226%22%20y%3D%2218%22%20width%3D%2214%22%20height%3D%225%22%20rx%3D%222%22%20fill%3D%22%23E7EAF0%22%2F%3E%3C%2Fsvg%3E">
+<title>SRT Lyric Converter</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Convert SRT subtitle files, including word-by-word transcriptions, into timed lyric lines like [00:05.38] The harbour lights are humming low tonight, and match them to the real lyrics.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a two-pane workbench. Left = source files + rules, right = the lyric sheet you edit and export. */
+:root {
+  --bg: #F2F3F6;
+  --surface: #FFFFFF;
+  --sunken: #E8EAF0;
+  --ink: #14171C;
+  --muted: #5A6170;
+  --line: #D5D9E1;
+  --accent: #8A5700;          /* amber text on light */
+  --accent-fill: #F2B632;     /* subtitle yellow */
+  --accent-ink: #1E1600;
+  --stamp-bg: #FFF0C2;
+  --stamp-ink: #5C3B00;
+  --danger: #B3261E;
+  --danger-bg: #FBE3E1;
+  --warn: #8A4B00;
+  --warn-bg: #FCE8CC;
+  --ok: #1E7A45;
+  --focus: #2457C5;
+  --shadow: 0 1px 2px rgba(20, 23, 28, .06), 0 8px 24px rgba(20, 23, 28, .06);
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Instrument Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --r: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0C0E12; --surface: #14171D; --sunken: #1B1F27; --ink: #E7EAF0; --muted: #9BA3B2; --line: #2A2F3A;
+    --accent: #F4C542; --accent-fill: #F4C542; --accent-ink: #1E1600; --stamp-bg: #2E2610; --stamp-ink: #F4C542;
+    --danger: #FF8A80; --focus: #8AB4FF; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .3);
+    --danger-bg: #3A1A18; --warn: #FFB75E; --warn-bg: #3A2A12; --ok: #6FD49A;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0C0E12; --surface: #14171D; --sunken: #1B1F27; --ink: #E7EAF0; --muted: #9BA3B2; --line: #2A2F3A;
+  --accent: #F4C542; --accent-fill: #F4C542; --accent-ink: #1E1600; --stamp-bg: #2E2610; --stamp-ink: #F4C542;
+  --danger: #FF8A80; --focus: #8AB4FF; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .3);
+  --danger-bg: #3A1A18; --warn: #FFB75E; --warn-bg: #3A2A12; --ok: #6FD49A;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 15px/1.5 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 40px;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.wrap { max-width: 1240px; margin: 0 auto; }
+
+/* ---------- masthead ---------- */
+.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; padding-block: 28px 22px; }
+.top h1 { font: 800 clamp(28px, 4.2vw, 44px)/1.02 var(--font-display); letter-spacing: -.02em; margin: 0; text-wrap: balance; }
+.top h1 span { color: var(--accent); }
+.top p { margin: 8px 0 0; color: var(--muted); max-width: 58ch; }
+.demo { font: 12.5px/1.7 var(--font-mono); color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 14px; min-width: 0; max-width: 100%; overflow-x: auto; white-space: nowrap; }
+.demo b { font-weight: 600; color: var(--ink); }
+.demo .arrow { color: var(--accent); padding: 0 6px; }
+.stamp { display: inline-block; font: 600 12.5px/1.6 var(--font-mono); background: var(--stamp-bg); color: var(--stamp-ink); border-radius: 5px; padding: 0 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---------- workbench ---------- */
+.bench { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "src sheet" "rules sheet"; gap: 20px; align-items: start; }
+.src-panel { grid-area: src; }
+.rules-panel { grid-area: rules; }
+.sheet { grid-area: sheet; }
+@media (max-width: 860px) { .bench { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "src" "sheet" "rules"; } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); min-width: 0; }
+.side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+.side .sect { grid-template-columns: minmax(0, 1fr); }
+.side .sect > *, .field > * { min-width: 0; }
+.side select { width: 100%; max-width: 100%; text-overflow: ellipsis; }
+
+/* lyric matching */
+.search { display: flex; gap: 6px; }
+.search input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 7px 10px; }
+.search .btn { padding: 7px 12px; }
+.fine { font-size: 12.5px; color: var(--muted); line-height: 1.45; margin: 0; }
+.fine a { color: var(--accent); }
+.results { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.results button { width: 100%; text-align: left; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
+.results button:hover { background: var(--sunken); }
+.results button[aria-current="true"] { border-color: var(--accent-fill); background: var(--stamp-bg); }
+.results .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.results .a { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; grid-column: 1; }
+.results .pct { grid-row: 1 / span 2; grid-column: 2; align-self: center; font: 600 12px var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.results .pct.good { color: var(--ok); }
+.matchstate { display: grid; gap: 6px; padding: 10px 12px; border-radius: 9px; background: var(--stamp-bg); color: var(--stamp-ink); font-size: 13px; }
+.matchstate b { font-weight: 600; }
+.status { font-size: 13px; color: var(--muted); margin: 0; }
+.status.err { color: var(--danger); }
+.chip { font: 600 11px/1.5 var(--font-body); letter-spacing: .04em; text-transform: uppercase; padding: 0 7px; border-radius: 999px; white-space: nowrap; align-self: center; }
+.chip.check { background: var(--warn-bg); color: var(--warn); }
+.chip.est { background: var(--danger-bg); color: var(--danger); }
+.ln.lyric { grid-template-columns: auto minmax(0, 1fr) auto 30px; }
+.ln.lyric .text.words { line-height: 1.5; }
+.ln.removed .text { text-decoration: line-through; }
+.ln.lyric .text { font-size: 15.5px; padding: 2px 0; overflow-wrap: anywhere; }
+button.stamp { border: 0; cursor: pointer; }
+button.stamp:hover { outline: 1.5px solid var(--accent-fill); }
+.stamp.moved { box-shadow: inset 0 -2px 0 var(--accent); }
+.stamp-input { width: 9.5ch; font: 600 12.5px/1.6 var(--font-mono); border: 1px solid var(--accent); border-radius: 5px; padding: 0 4px; background: var(--surface); margin-top: 3px; }
+.sect { padding: 16px 18px; border-top: 1px solid var(--line); display: grid; gap: 12px; }
+.sect:first-child { border-top: 0; }
+.label { font: 600 11px/1.2 var(--font-body); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); margin: 0; }
+
+.drop { display: grid; place-items: center; gap: 6px; text-align: center; padding: 22px 14px; border: 1.5px dashed var(--line); border-radius: var(--r); background: var(--sunken); cursor: pointer; transition: border-color .15s, background .15s; }
+.drop:hover, .drop.over { border-color: var(--accent); }
+.drop strong { font: 600 15px/1.3 var(--font-display); }
+.drop small { color: var(--muted); }
+.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.drop:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+details.paste summary { cursor: pointer; color: var(--muted); font-size: 13.5px; }
+details.paste[open] summary { margin-bottom: 8px; }
+details.paste textarea { width: 100%; min-height: 110px; resize: vertical; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 8px 10px; font: 12.5px/1.5 var(--font-mono); }
+
+.files { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.files li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.files .pick { flex: 1; min-width: 0; text-align: left; display: grid; gap: 1px; padding: 7px 10px; border-radius: 8px; border: 1px solid transparent; background: none; cursor: pointer; }
+.files .pick:hover { background: var(--sunken); }
+.files .pick[aria-current="true"] { background: var(--stamp-bg); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.files .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files .meta { font-size: 12px; color: var(--muted); }
+.icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 7px; border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer; }
+.icon-btn:hover { background: var(--sunken); color: var(--ink); }
+.icon-btn svg { width: 16px; height: 16px; }
+
+.field { display: grid; gap: 5px; }
+.field > span, .check span { font-size: 13.5px; }
+.field .row { display: flex; align-items: center; gap: 10px; }
+.field output { font: 600 12.5px var(--font-mono); min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+.field small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+select, input[type="number"] { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 6px 8px; }
+input[type="range"] { flex: 1; accent-color: var(--accent-fill); min-width: 0; }
+.check { display: flex; gap: 9px; align-items: flex-start; cursor: pointer; }
+.check input { margin: 3px 0 0; accent-color: var(--accent-fill); width: 16px; height: 16px; flex: none; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; font-size: 13px; justify-self: start; }
+
+/* ---------- sheet ---------- */
+.sheet { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.sheet > * { min-width: 0; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.bar h2 { font: 700 18px/1.2 var(--font-display); margin: 0; flex: 1 1 220px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--surface); }
+.group > * { border: 0; border-left: 1px solid var(--line); background: none; padding: 6px 10px; min-height: 34px; }
+.group > *:first-child { border-left: 0; }
+.group button { cursor: pointer; font-size: 13.5px; }
+.group button:hover:not(:disabled) { background: var(--sunken); }
+.group button:disabled { opacity: .4; cursor: default; }
+.group button[aria-pressed="true"], .group button[aria-selected="true"] { background: var(--ink); color: var(--surface); }
+.group input[type="number"] { width: 78px; text-align: center; font: 600 13px var(--font-mono); border-radius: 0; font-variant-numeric: tabular-nums; }
+.group .cap { font-size: 12px; color: var(--muted); padding-inline: 10px 6px; display: inline-flex; align-items: center; }
+
+.sub { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--sunken); }
+.sub .hint { color: var(--muted); font-size: 13px; }
+.notice { padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 13.5px; background: var(--stamp-bg); color: var(--stamp-ink); }
+
+.lines { list-style: none; margin: 0; padding: 8px 8px 12px; max-height: min(68vh, 760px); overflow-y: auto; overscroll-behavior: contain; }
+.ln { display: grid; grid-template-columns: 30px auto minmax(0, 1fr) 30px; gap: 4px 10px; align-items: start; padding: 5px 6px; border-radius: 8px; }
+.ln:hover { background: var(--bg); }
+.ln .stamp { margin-top: 3px; }
+.ln .icon-btn { width: 28px; height: 28px; opacity: 0; transition: opacity .12s; }
+.ln:hover .icon-btn, .ln:focus-within .icon-btn, .touch .ln .icon-btn { opacity: 1; }
+.ln .join[hidden] { display: inline-grid !important; visibility: hidden; }
+.words { line-height: 1.85; min-width: 0; overflow-wrap: anywhere; }
+.w { border: 0; background: none; padding: 1px 2px; margin: 0 -1px; border-radius: 4px; cursor: pointer; font-size: 15.5px; }
+.w:hover { background: var(--sunken); }
+.mode-split .w:not(.first):hover { box-shadow: inset 2px 0 0 var(--accent-fill); background: var(--stamp-bg); }
+.mode-split .w.first { cursor: default; }
+.mode-split .w.first:hover { background: none; }
+.mode-edit .w:hover { text-decoration: underline dotted var(--accent); text-underline-offset: 4px; }
+.w.edited { color: var(--accent); }
+.w.gone { text-decoration: line-through; opacity: .45; }
+.w-input { font: inherit; font-size: 15.5px; border: 1px solid var(--accent); border-radius: 4px; padding: 0 4px; background: var(--surface); min-width: 4ch; max-width: 100%; }
+.ln.removed .words { color: var(--muted); font-style: italic; }
+.ln.removed .stamp { opacity: .5; text-decoration: line-through; }
+.gap-mark { display: block; height: 0; border-top: 1px dashed var(--line); margin: 6px 44px; }
+
+.textview { padding: 12px 16px 16px; }
+.textview textarea { width: 100%; min-height: min(62vh, 700px); resize: vertical; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); padding: 12px 14px; font: 13.5px/1.75 var(--font-mono); white-space: pre; overflow-wrap: normal; overflow-x: auto; font-variant-numeric: tabular-nums; }
+
+.foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.stats { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: var(--surface); padding: 8px 14px; border-radius: 9px; cursor: pointer; font-weight: 600; font-size: 14px; }
+.btn:hover:not(:disabled) { background: var(--sunken); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.primary { background: var(--accent-fill); color: var(--accent-ink); border-color: transparent; }
+.btn.primary:hover:not(:disabled) { filter: brightness(.95); background: var(--accent-fill); }
+.btn svg { width: 16px; height: 16px; }
+.btn.quiet, .btn.quiet:disabled { background: none; border-color: transparent; color: var(--ok); opacity: 1; font-weight: 500; padding-inline: 0; }
+.ln.lyric .text { cursor: text; border-radius: 4px; }
+.ln.lyric .text:hover { background: var(--sunken); }
+.line-input { width: 100%; font: inherit; font-size: 15.5px; border: 1px solid var(--accent); border-radius: 5px; padding: 1px 6px; background: var(--surface); }
+
+.empty { padding: 56px 20px; text-align: center; color: var(--muted); display: grid; gap: 8px; justify-items: center; }
+.empty strong { color: var(--ink); font: 700 20px var(--font-display); }
+
+.how { margin-top: 22px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 28px; color: var(--muted); font-size: 13.5px; }
+.how h3 { font: 700 14px var(--font-display); color: var(--ink); margin: 0 0 4px; }
+.how p { margin: 0; max-width: 60ch; }
+kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--surface); color: var(--ink); }
+
+.toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); transform: translateX(-50%) translateY(20px); background: var(--ink); color: var(--surface); padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; max-width: calc(100vw - 32px); z-index: 30; }
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.err { background: var(--danger); color: #fff; }
+
+.dropzone-overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 82%, transparent); border: 3px dashed var(--accent-fill); font: 800 28px var(--font-display); color: var(--ink); pointer-events: none; }
+
+@media (max-width: 560px) {
+  .ln { grid-template-columns: 28px minmax(0, 1fr) 28px; }
+  .ln .stamp { grid-column: 2; grid-row: 1; justify-self: start; }
+  .ln .words { grid-column: 2; grid-row: 2; }
+  .ln .join { grid-column: 1; grid-row: 1; }
+  .ln .del { grid-column: 3; grid-row: 1; }
+  .ln .icon-btn { opacity: 1; }
+  .lines { max-height: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>SRT Lyric <span>Converter</span></h1>
+      <p>Drop in an .srt file, including word-by-word transcriptions, and get a clean lyric sheet with one timestamped line per lyric line, ready to save as .txt.</p>
+    </div>
+    <div class="demo" aria-label="Example conversion">
+      <div><b>00:00:05,380 --&gt; 00:00:05,560</b> the</div>
+      <div><b>00:00:05,560 --&gt; 00:00:05,940</b> harbour<span class="arrow">→</span><span class="stamp">[00:05.38]</span> The harbour lights are humming…</div>
+    </div>
+  </header>
+
+  <div class="bench">
+    <aside class="panel side src-panel" aria-label="Files and lyrics">
+      <div class="sect">
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept=".srt,.vtt,.txt,application/x-subrip,text/vtt,text/plain" multiple>
+          <strong>Drop .srt files here</strong>
+          <small>or click to choose · several at once is fine</small>
+        </label>
+        <details class="paste" id="pasteBox">
+          <summary>Paste subtitle text instead</summary>
+          <textarea id="pasteText" spellcheck="false" placeholder="1&#10;00:00:00,580 --> 00:00:00,900&#10;You'll"></textarea>
+          <button class="btn" type="button" id="pasteGo">Convert pasted text</button>
+        </details>
+        <ul class="files" id="files"></ul>
+      </div>
+
+      <div class="sect" id="matchSect">
+        <p class="label">Match to the real lyrics</p>
+        <div class="matchstate" id="matchState" hidden></div>
+        <form class="search" id="lyrSearch">
+          <input type="search" id="lyrQuery" placeholder="Artist and song title" aria-label="Artist and song title" autocomplete="off">
+          <button class="btn primary" type="submit" id="lyrGo">Find lyrics</button>
+        </form>
+        <p class="status" id="lyrStatus" hidden></p>
+        <ul class="results" id="lyrResults"></ul>
+        <p class="fine">Searches <a href="https://lrclib.net" target="_blank" rel="noopener">LRCLIB</a>, a free lyrics database, then lines the lyrics up with your subtitle timings. Genius doesn't let other sites read its lyrics: <a id="geniusLink" href="https://genius.com" target="_blank" rel="noopener">open Genius</a>, copy the lyrics and paste them here.</p>
+        <details class="paste" id="lyrPasteBox">
+          <summary>Paste lyrics from Genius or any site</summary>
+          <textarea id="lyrPaste" spellcheck="false" placeholder="[Verse 1]&#10;First lyric line&#10;Second lyric line"></textarea>
+          <button class="btn" type="button" id="lyrPasteGo">Match pasted lyrics</button>
+        </details>
+      </div>
+
+    </aside>
+
+    <aside class="panel side rules-panel" aria-label="Settings">
+      <div class="sect" id="rules">
+        <p class="label">Line rules</p>
+        <label class="field">
+          <span>Subtitle type</span>
+          <select id="grouping">
+            <option value="auto">Detect automatically</option>
+            <option value="word">Word-by-word: group words into lines</option>
+            <option value="cue">Already in lines: one line per subtitle</option>
+          </select>
+          <small id="groupingNote"></small>
+        </label>
+        <div class="word-only field">
+          <label for="gap">Pause that starts a new line</label>
+          <div class="row"><input type="range" id="gap" min="0.2" max="2" step="0.05"><output id="gapOut" for="gap"></output></div>
+        </div>
+        <div class="word-only field">
+          <label for="maxChars">Longest line before it is split</label>
+          <div class="row"><input type="range" id="maxChars" min="25" max="120" step="1"><output id="maxOut" for="maxChars"></output></div>
+        </div>
+        <label class="check word-only"><input type="checkbox" id="capitalBreak"><span>Start a new line at a capitalised word<br><small style="color:var(--muted)">“I”, “I'm” and “I've” never count</small></span></label>
+      </div>
+
+      <div class="sect">
+        <p class="label">Output</p>
+        <label class="field">
+          <span>Timestamp style</span>
+          <select id="precision">
+            <option value="2">[mm:ss.xx] hundredths, e.g. [00:05.38]</option>
+            <option value="3">[mm:ss.xxx] milliseconds, e.g. [00:05.380]</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="capitalize"><span>Capitalise the first word of each line</span></label>
+        <label class="check"><input type="checkbox" id="trimPunct"><span>Drop commas left dangling at line ends</span></label>
+        <button class="link-btn" type="button" id="resetRules">Restore default rules</button>
+      </div>
+    </aside>
+
+    <section class="panel sheet" aria-label="Lyric sheet">
+      <div class="bar">
+        <h2 id="docName">Lyric sheet</h2>
+        <div class="group" role="group" aria-label="Shift all timestamps">
+          <span class="cap">Shift</span>
+          <button type="button" id="minus" title="Shift every timestamp 0.5 s earlier">−0.5s</button>
+          <input type="number" id="offset" step="0.05" aria-label="Offset in seconds" title="Offset in seconds, added to every timestamp">
+          <button type="button" id="plus" title="Shift every timestamp 0.5 s later">+0.5s</button>
+        </div>
+        <div class="group" role="group" aria-label="History">
+          <button type="button" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+          <button type="button" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+        </div>
+        <div class="group" role="tablist" aria-label="View">
+          <button type="button" role="tab" id="tabLines" aria-selected="true">Lines</button>
+          <button type="button" role="tab" id="tabText" aria-selected="false">.txt</button>
+        </div>
+      </div>
+      <div class="notice" id="notice" hidden></div>
+      <div class="sub" id="lyricBar" hidden>
+        <span class="hint"><span id="lyricHint"></span> <button type="button" class="link-btn" id="dropGuessed" hidden></button></span>
+        <button class="btn primary" type="button" id="fixWords" title="Replace every transcribed word that differs from the lyrics, keeping your timings and line breaks"></button>
+        <div class="group" role="group" aria-label="Line source">
+          <span class="cap">Lines from</span>
+          <button type="button" id="srcLyrics" aria-pressed="true">Lyrics</button>
+          <button type="button" id="srcTrans" aria-pressed="false">Transcription</button>
+        </div>
+      </div>
+      <div class="sub" id="modeBar">
+        <div class="group" role="group" aria-label="What clicking a word does">
+          <span class="cap">Click a word to</span>
+          <button type="button" id="modeSplit" aria-pressed="true">Start a new line</button>
+          <button type="button" id="modeEdit" aria-pressed="false">Fix its spelling</button>
+        </div>
+        <span class="hint" id="modeHint"></span>
+      </div>
+      <ol class="lines mode-split" id="lines" aria-label="Lines"></ol>
+      <div class="textview" id="textView" hidden>
+        <textarea id="out" readonly spellcheck="false" aria-label="Converted text"></textarea>
+      </div>
+      <div class="empty" id="empty" hidden>
+        <strong>No file loaded</strong>
+        <span>Drop an .srt file anywhere on this page, or paste subtitle text.</span>
+      </div>
+      <div class="foot">
+        <span class="stats" id="stats"></span>
+        <div class="actions">
+          <button class="btn" type="button" id="copy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Copy text</button>
+          <button class="btn" type="button" id="saveAll" hidden>Download all</button>
+          <button class="btn primary" type="button" id="save"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>Download .txt</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="how" aria-label="How it works">
+    <div><h3>Word-by-word files</h3><p>Transcription tools often write one word per subtitle. Words are joined into lines at pauses, at sentence ends and at capitalised words, and long lines are cut at their most natural break. Split pieces like <em>one</em> + <em>-trick</em> are glued back together.</p></div>
+    <div><h3>Fixing lines by hand</h3><p>Click any word to start a new line there, or use the ↑ button to join a line onto the one above. Switch to “Fix its spelling” to correct a word; clear a word to remove it. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes.</p></div>
+    <div><h3>Matching real lyrics</h3><p>Transcriptions mishear words. Find the song's lyrics and each real lyric line is lined up with the words that were heard, so you keep your file's timing with the correct words. Prefer your own line breaks? <em>Fix misheard words</em> corrects the transcription word by word instead. Lines marked <em>Check</em> or <em>Guessed</em> had little or nothing heard.</p></div>
+    <div><h3>Timing</h3><p>Each line takes the start time of its first word. Use Shift to move every timestamp earlier or later if your player runs ahead or behind. Your files never leave this browser.</p></div>
+  </section>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="dropzone-overlay" id="overlay" hidden>Drop to convert</div>
+
+<script>
+/* SRT Lyric Converter — core logic (no DOM). Shared by the page and the tests. */
+(function (root) {
+  'use strict';
+
+  /* ---------- decoding ---------- */
+  function decodeBytes(buf) {
+    var b = new Uint8Array(buf);
+    if (b.length >= 2 && b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(b.subarray(2));
+    if (b.length >= 2 && b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder('utf-16be').decode(b.subarray(2));
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(b); }
+    catch (e) { return new TextDecoder('windows-1252').decode(b); }
+  }
+
+  /* ---------- parsing ---------- */
+  var TIME_RE = /(\d+:)?(\d{1,2}):(\d{1,2})(?:[,.](\d{1,3}))?/;
+  var ARROW_RE = /^\s*((?:\d+:)?\d{1,2}:\d{1,2}(?:[,.]\d{1,3})?)\s*-->\s*((?:\d+:)?\d{1,2}:\d{1,2}(?:[,.]\d{1,3})?)/;
+
+  function parseTime(s) {
+    var m = TIME_RE.exec(s);
+    if (!m) return NaN;
+    var h = m[1] ? parseInt(m[1], 10) : 0;
+    var frac = m[4] ? parseInt((m[4] + '00').slice(0, 3), 10) / 1000 : 0;
+    return h * 3600 + parseInt(m[2], 10) * 60 + parseInt(m[3], 10) + frac;
+  }
+
+  function cleanText(t) {
+    return t
+      .replace(/<[^>]*>/g, '')          // <i>, <font>, <c.color>, VTT <00:00:01.000>
+      .replace(/\{\\[^}]*\}/g, '')      // ASS overrides like {\an8}
+      .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/\\N/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /** Parse SRT (or WebVTT) text into [{start, end, text}] sorted by start time. */
+  function parseSubtitles(raw) {
+    var lines = String(raw).replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n');
+    var cues = [];
+    var timingIdx = [];
+    for (var i = 0; i < lines.length; i++) if (ARROW_RE.test(lines[i])) timingIdx.push(i);
+    for (var k = 0; k < timingIdx.length; k++) {
+      var ti = timingIdx[k];
+      var m = ARROW_RE.exec(lines[ti]);
+      var endLine = k + 1 < timingIdx.length ? timingIdx[k + 1] : lines.length;
+      var body = lines.slice(ti + 1, endLine);
+      // Drop the next cue's index number (and any VTT cue id) sitting right before the next timing line.
+      if (k + 1 < timingIdx.length) {
+        while (body.length && body[body.length - 1].trim() === '') body.pop();
+        if (body.length && /^\s*\d+\s*$/.test(body[body.length - 1])) body.pop();
+      }
+      // A blank line ends the cue text; anything after it (VTT NOTE/STYLE blocks) is ignored.
+      var text = [];
+      for (var j = 0; j < body.length; j++) {
+        if (body[j].trim() === '') { if (text.length) break; else continue; }
+        text.push(body[j]);
+      }
+      var start = parseTime(m[1]), end = parseTime(m[2]);
+      if (isNaN(start)) continue;
+      if (isNaN(end) || end < start) end = start;
+      var t = cleanText(text.join(' '));
+      if (t) cues.push({ start: start, end: end, text: t, n: cues.length });
+    }
+    cues.sort(function (a, b) { return a.start - b.start || a.n - b.n; });
+    return cues;
+  }
+
+  /* ---------- tokens ---------- */
+  function wordsPerCue(cues) {
+    if (!cues.length) return 0;
+    var w = 0;
+    cues.forEach(function (c) { w += c.text.split(' ').length; });
+    return w / cues.length;
+  }
+
+  /** 'word' when the file holds one word per cue (karaoke / word-level transcription), else 'cue'. */
+  function detectKind(cues) { return wordsPerCue(cues) <= 1.6 ? 'word' : 'cue'; }
+
+  function attachesToPrevious(w) {
+    return /^[-‐'’][\p{L}\p{N}]/u.test(w) || /^[,.;:!?…)\]"”]+$/u.test(w);
+  }
+
+  /**
+   * Turn cues into word tokens {text, start, end, hard}.
+   * kind 'cue': every cue starts a new line (hard break); word times are interpolated.
+   * kind 'word': fragments like "-trick" or "," are glued onto the previous word.
+   */
+  function buildTokens(cues, kind) {
+    var tokens = [];
+    cues.forEach(function (c) {
+      var words = c.text.split(' ').filter(Boolean);
+      var total = 0;
+      words.forEach(function (w) { total += w.length + 1; });
+      var dur = Math.max(0, c.end - c.start), acc = 0;
+      words.forEach(function (w, j) {
+        var ws = c.start + (total ? dur * acc / total : 0);
+        acc += w.length + 1;
+        var we = c.start + (total ? dur * acc / total : 0);
+        var prev = tokens[tokens.length - 1];
+        if (kind === 'word' && prev && attachesToPrevious(w) && ws - prev.end < 0.6) {
+          prev.text += w; prev.end = Math.max(prev.end, we); return;
+        }
+        if (kind === 'word' && prev && /[-‐]$/.test(prev.text) && /^[\p{L}\p{N}]/u.test(w) && ws - prev.end < 0.6) {
+          prev.text += w; prev.end = Math.max(prev.end, we); return;
+        }
+        tokens.push({ text: w, start: ws, end: we, hard: kind === 'cue' && j === 0 });
+      });
+    });
+    tokens.forEach(function (t, i) { t.i = i; });
+    return tokens;
+  }
+
+  /* ---------- line grouping ---------- */
+  var DEFAULTS = { gap: 0.5, capitalBreak: true, maxChars: 60, capitalize: true, trimPunct: true, precision: 2 };
+
+  function isCapStart(w) {
+    var m = /[\p{L}]/u.exec(w);
+    if (!m || m.index > 1) return false;                // must start (almost) with a letter
+    if (!/\p{Lu}/u.test(m[0])) return false;
+    if (/^["“(]?I(?:$|['’]|[,.!?])/.test(w)) return false; // "I", "I'm", "I've" sit mid-line all the time
+    return true;
+  }
+
+  function endsSentence(w) { return /[.?!…]["”')\]]*$/.test(w); }
+
+  function textLen(tokens, a, b) {
+    var n = 0;
+    for (var i = a; i < b; i++) n += tokens[i].text.length + (i > a ? 1 : 0);
+    return n;
+  }
+
+  function splitLong(tokens, a, b, maxChars, out) {
+    if (b - a < 2 || textLen(tokens, a, b) <= maxChars) return;
+    var total = textLen(tokens, a, b), best = -1, bestScore = -Infinity;
+    for (var k = a + 1; k < b; k++) {
+      var L = textLen(tokens, a, k), R = textLen(tokens, k, b);
+      var gap = Math.max(0, tokens[k].start - tokens[k - 1].end);
+      var score = Math.min(gap, 1.5) * 3
+        - Math.abs(L - R) / total * 2
+        + (/[,;:]$/.test(tokens[k - 1].text) ? 0.8 : 0)
+        + (isCapStart(tokens[k].text) ? 0.5 : /^\p{Lu}/u.test(tokens[k].text) ? 0.6 : 0)
+        + (L <= maxChars && R <= maxChars ? 0.5 : 0)   // one clean cut beats two
+        - (L < 8 || R < 8 ? 2 : 0);
+      if (score > bestScore) { bestScore = score; best = k; }
+    }
+    out[best] = true;
+    splitLong(tokens, a, best, maxChars, out);
+    splitLong(tokens, best, b, maxChars, out);
+  }
+
+  /** Automatic line-start flags for each token. */
+  function autoBreaks(tokens, kind, s) {
+    s = Object.assign({}, DEFAULTS, s);
+    var n = tokens.length, br = new Array(n).fill(false), why = new Array(n).fill('');
+    if (!n) return br;
+    br[0] = true;
+    for (var i = 1; i < n; i++) {
+      var t = tokens[i], p = tokens[i - 1];
+      if (t.hard) { br[i] = true; continue; }
+      if (kind === 'cue') continue;
+      if (endsSentence(p.text)) { br[i] = true; why[i] = 'sentence'; }
+      else if (s.capitalBreak && isCapStart(t.text)) { br[i] = true; why[i] = 'capital'; }
+      else if (t.start - p.end >= s.gap) { br[i] = true; why[i] = 'gap'; }
+    }
+    // A pause right after the first word of a line ("so … let the tide roll in")
+    // should not leave that word stranded on its own line.
+    if (kind === 'word') {
+      for (var o = 0; o + 1 < n; o++) {
+        if (br[o] && why[o + 1] === 'gap' && !endsSentence(tokens[o].text) && !/[,;:]$/.test(tokens[o].text)) {
+          br[o + 1] = false; why[o + 1] = '';
+        }
+      }
+    }
+    if (kind === 'word' && s.maxChars > 0) {
+      var starts = [];
+      for (var j = 0; j < n; j++) if (br[j]) starts.push(j);
+      starts.push(n);
+      for (var q = 0; q + 1 < starts.length; q++) splitLong(tokens, starts[q], starts[q + 1], s.maxChars, br);
+    }
+    return br;
+  }
+
+  /* ---------- output ---------- */
+  function formatStamp(sec, precision) {
+    var p = precision === 3 ? 3 : 2, unit = p === 3 ? 1000 : 100;
+    var v = Math.round(Math.max(0, sec) * unit);
+    var mm = Math.floor(v / (60 * unit)), ss = Math.floor(v / unit) % 60, fr = v % unit;
+    return '[' + String(mm).padStart(2, '0') + ':' + String(ss).padStart(2, '0') + '.' + String(fr).padStart(p, '0') + ']';
+  }
+
+  function polish(text, s) {
+    var t = text.replace(/\s+/g, ' ').replace(/\s+([,.;:!?…])/g, '$1').trim();
+    if (s.trimPunct) t = t.replace(/[\s,;:–—-]+$/u, '');
+    if (s.capitalize) t = t.replace(/^(["“'(¿¡]*)(\p{Ll})/u, function (_, a, c) { return a + c.toUpperCase(); });
+    return t;
+  }
+
+  /**
+   * Build the final lines.
+   * doc: {tokens, kind, overrides: {index: bool}, edits: {index: string}, offset}
+   * returns [{start, text, first, tokens:[index...]}]
+   */
+  function buildLines(doc, s) {
+    s = Object.assign({}, DEFAULTS, s);
+    var tokens = doc.tokens, br = autoBreaks(tokens, doc.kind, s);
+    var ov = doc.overrides || {}, ed = doc.edits || {};
+    Object.keys(ov).forEach(function (k) { var i = +k; if (i > 0 && i < br.length) br[i] = !!ov[k]; });
+    var lines = [], cur = null;
+    for (var i = 0; i < tokens.length; i++) {
+      if (br[i] || !cur) { cur = { idx: [] }; lines.push(cur); }
+      cur.idx.push(i);
+    }
+    var out = [];
+    lines.forEach(function (L) {
+      var vis = L.idx.filter(function (i) { return (ed[i] !== undefined ? ed[i] : tokens[i].text).trim() !== ''; });
+      if (!vis.length) { out.push({ start: tokens[L.idx[0]].start + (doc.offset || 0), text: '', first: L.idx[0], tokens: L.idx, empty: true }); return; }
+      var raw = vis.map(function (i) { return ed[i] !== undefined ? ed[i] : tokens[i].text; }).join(' ');
+      out.push({ start: tokens[vis[0]].start + (doc.offset || 0), text: polish(raw, s), first: L.idx[0], tokens: L.idx });
+    });
+    return out;
+  }
+
+  function toText(lines, s) {
+    s = Object.assign({}, DEFAULTS, s);
+    return lines.filter(function (l) { return !l.empty && l.text; })
+      .map(function (l) { return formatStamp(l.start, s.precision) + ' ' + l.text; }).join('\n') + '\n';
+  }
+
+  /** One-shot conversion, handy for tests and scripts. */
+  function convert(raw, s) {
+    var cues = parseSubtitles(raw), kind = (s && s.kind && s.kind !== 'auto') ? s.kind : detectKind(cues);
+    var doc = { tokens: buildTokens(cues, kind), kind: kind, overrides: {}, edits: {}, offset: (s && s.offset) || 0 };
+    return toText(buildLines(doc, s), s);
+  }
+
+  /* ---------- matching against real lyrics ---------- */
+  var SECTION_RE = /^[\[(]\s*(?:intro|verse|pre-?chorus|chorus|post-?chorus|hook|refrain|bridge|break|interlude|instrumental|outro|breakdown|drop|part|segment|skit|spoken|solo)\b[^\])]*[\])]$/i;
+
+  /** Clean pasted or downloaded lyrics into an array of lyric lines. */
+  function parseLyrics(text) {
+    var out = [];
+    String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function (raw, idx, all) {
+      var t = raw.replace(/^(\s*\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+/, '').trim();   // LRC timestamps
+      if (!t) return;
+      if (/^\[[^\]]*\]$/.test(t) || SECTION_RE.test(t)) return;                    // [Chorus], (Verse 2)
+      if (/^\d+\s+Contributors?/i.test(t) || /^Translations?$/i.test(t)) return;  // Genius page furniture
+      if (/^You might also like/i.test(t) || /^\d*\s*Embed$/i.test(t) || /^See .+ Live$/i.test(t)) return;
+      if (/Lyrics$/.test(t) && /Contributors?/i.test(t)) return;
+      t = t.replace(/\d*\s*Embed$/, '').replace(/\s*[\[(]?\s*[x×]\s*\d+\s*[\])]?$/i, '').trim();
+      if (t) out.push(t);
+    });
+    return out;
+  }
+
+  function normWord(w) {
+    return String(w).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+      .replace(/['’`]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+  }
+
+  function lev(a, b) {
+    if (a === b) return 0;
+    var prev = new Array(b.length + 1), curr = new Array(b.length + 1), i, j;
+    for (j = 0; j <= b.length; j++) prev[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      curr[0] = i;
+      for (j = 1; j <= b.length; j++) {
+        curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      var tmp = prev; prev = curr; curr = tmp;
+    }
+    return prev[b.length];
+  }
+
+  function wordScore(a, b, fuzzy) {
+    if (a === b) return 2;
+    if (!fuzzy || Math.min(a.length, b.length) < 3 || Math.abs(a.length - b.length) > 3) return -1;
+    var r = 1 - lev(a, b) / Math.max(a.length, b.length);
+    return r >= 0.6 ? 1 : -1;
+  }
+
+  /**
+   * Line up transcription words with real lyric lines.
+   * words: [{text, start, end}] (the transcription, in order)
+   * lyricLines: [string]
+   * Returns {lines:[{text, start, end, conf, estimated}], score, found, total}
+   */
+  function alignLyrics(words, lyricLines) {
+    var T = [], R = [];
+    words.forEach(function (w, wi) {
+      String(w.text).split(/\s+/).forEach(function (part) { var n = normWord(part); if (n) T.push({ n: n, w: part, src: wi, start: w.start, end: w.end }); });
+    });
+    var lineWords = lyricLines.map(function () { return 0; });
+    lyricLines.forEach(function (line, li) {
+      line.split(/\s+/).forEach(function (part) { var n = normWord(part); if (n) { R.push({ n: n, w: part, li: li, k: lineWords[li] }); lineWords[li]++; } });
+    });
+    var n = T.length, m = R.length;
+    if (!n || !m) return { lines: [], score: 0, found: 0, total: m };
+    var fuzzy = n * m <= 4e6, W = m + 1, GAP = -0.7;
+    var H = new Float32Array((n + 1) * W), D = new Uint8Array((n + 1) * W);
+    var i, j;
+    for (i = 1; i <= n; i++) D[i * W] = 2;
+    for (j = 1; j <= m; j++) D[j] = 3;
+    for (i = 1; i <= n; i++) {
+      var ti = T[i - 1].n, row = i * W, up = (i - 1) * W;
+      for (j = 1; j <= m; j++) {
+        var d = H[up + j - 1] + wordScore(ti, R[j - 1].n, fuzzy);
+        var u = H[up + j] + GAP, l = H[row + j - 1] + GAP;
+        if (d >= u && d >= l) { H[row + j] = d; D[row + j] = 1; }
+        else if (u >= l) { H[row + j] = u; D[row + j] = 2; }
+        else { H[row + j] = l; D[row + j] = 3; }
+      }
+    }
+    // Free end gaps: finish anywhere on the last row or column.
+    var bi = n, bj = m, best = H[n * W + m];
+    for (j = 0; j <= m; j++) if (H[n * W + j] > best) { best = H[n * W + j]; bi = n; bj = j; }
+    for (i = 0; i <= n; i++) if (H[i * W + m] > best) { best = H[i * W + m]; bi = i; bj = m; }
+    var match = new Int32Array(m).fill(-1), found = 0, path = [];
+    i = bi; j = bj;
+    while (i > 0 && j > 0) {
+      var dir = D[i * W + j];
+      if (dir === 1) {
+        var good = wordScore(T[i - 1].n, R[j - 1].n, fuzzy) > 0;
+        if (good) { match[j - 1] = i - 1; found++; }
+        path.push({ op: good ? 'match' : 'sub', t: i - 1, r: j - 1 });
+        i--; j--;
+      } else if (dir === 2) { path.push({ op: 'extra', t: i - 1 }); i--; }
+      else { path.push({ op: 'missing', r: j - 1 }); j--; }
+    }
+    path.reverse();
+
+    // Build timed lines.
+    var lines = lyricLines.map(function (text, li) { return { text: text, start: null, end: null, conf: 0, estimated: true, words: lineWords[li] }; });
+    var hits = lyricLines.map(function () { return 0; });
+    for (j = 0; j < m; j++) {
+      if (match[j] < 0) continue;
+      var L = lines[R[j].li], tw = T[match[j]];
+      hits[R[j].li]++;
+      if (L.start === null) { L.start = Math.max(0, tw.start - R[j].k * 0.25); L.firstHit = tw.start; }
+      L.end = tw.end;
+    }
+    lines.forEach(function (L, li) {
+      if (L.start !== null) { L.conf = L.words ? hits[li] / L.words : 0; L.estimated = false; }
+    });
+    // Keep times in order and never earlier than the end of the previous line's sung words.
+    var lastEnd = 0;
+    lines.forEach(function (L) {
+      if (L.start === null) return;
+      if (L.start < lastEnd) L.start = Math.min(L.firstHit, Math.max(lastEnd, L.start));
+      lastEnd = Math.max(lastEnd, L.end);
+    });
+    // Lines with no sung match get times spread between their neighbours.
+    for (var a = 0; a < lines.length; a++) {
+      if (lines[a].start !== null) continue;
+      var b = a; while (b < lines.length && lines[b].start === null) b++;
+      var from = a > 0 ? (lines[a - 1].end || lines[a - 1].start) : 0;
+      var to = b < lines.length ? lines[b].start : from + (b - a) * 3;
+      if (to < from) to = from;
+      var step = (to - from) / (b - a + 1);
+      for (var c = a; c < b; c++) { lines[c].start = from + step * (c - a + 1); lines[c].end = lines[c].start; }
+      a = b - 1;
+    }
+    lines.forEach(function (L) { delete L.firstHit; });
+    return { lines: lines, score: (2 * found) / (n + m), found: found, total: m, heard: n, _T: T, _R: R, _path: path };
+  }
+
+  /**
+   * Word fixes that make the transcription read like the real lyrics while keeping its timing.
+   * Returns {texts: {wordIndex: newText}, changed: n} where wordIndex indexes `words`.
+   * - misheard words are replaced by the lyric word (with the lyric's punctuation)
+   * - up to 4 lyric words the transcription skipped are added after the word before them
+   * - up to 3 stray extra words between matched words are removed
+   * Long unmatched stretches (lyrics that weren't sung, repeats the lyrics don't list) are left alone.
+   */
+  function lyricFixes(words, lyricLines) {
+    var a = alignLyrics(words, lyricLines), T = a._T || [], R = a._R || [], path = a._path || [];
+    var rep = T.map(function (t) { return t.w; }), drop = T.map(function () { return false; }), after = T.map(function () { return []; });
+    var q, k;
+    for (q = 0; q < path.length; q++) {
+      var p = path[q];
+      if (p.op === 'match' || p.op === 'sub') rep[p.t] = R[p.r].w;
+    }
+    function aligned(step) { return step && (step.op === 'match' || step.op === 'sub'); }
+    for (q = 0; q < path.length; q = k) {
+      k = q;
+      var op = path[q].op;
+      if (op !== 'extra' && op !== 'missing') { k = q + 1; continue; }
+      while (k < path.length && (path[k].op === 'extra' || path[k].op === 'missing')) k++;
+      var prev = path[q - 1], next = path[k];
+      if (!aligned(prev) || !aligned(next)) continue;            // only fix inside matched stretches
+      var run = path.slice(q, k);
+      var miss = run.filter(function (s) { return s.op === 'missing'; });
+      var extra = run.filter(function (s) { return s.op === 'extra'; });
+      if (miss.length && miss.length <= 4) miss.forEach(function (s) { after[prev.t].push(R[s.r].w); });
+      if (extra.length && extra.length <= 3) extra.forEach(function (s) { drop[s.t] = true; });
+    }
+    var byWord = {};
+    T.forEach(function (t, ti) {
+      var txt = drop[ti] ? '' : rep[ti];
+      if (after[ti].length) txt = (txt ? txt + ' ' : '') + after[ti].join(' ');
+      (byWord[t.src] = byWord[t.src] || []).push(txt);
+    });
+    var texts = {}, changed = 0;
+    Object.keys(byWord).forEach(function (wi) {
+      var nt = byWord[wi].filter(Boolean).join(' ');
+      if (nt !== String(words[wi].text).trim()) { texts[wi] = nt; changed++; }
+    });
+    return { texts: texts, changed: changed };
+  }
+
+  root.SRTCore = {
+    parseLyrics: parseLyrics, alignLyrics: alignLyrics, lyricFixes: lyricFixes, normWord: normWord,
+    wordsPerCue: wordsPerCue,
+    wordsPerCueLabel: function (cues) { return wordsPerCue(cues).toFixed(1) + ' words per subtitle'; },
+    decodeBytes: decodeBytes, parseTime: parseTime, parseSubtitles: parseSubtitles, detectKind: detectKind,
+    buildTokens: buildTokens, autoBreaks: autoBreaks, buildLines: buildLines, toText: toText,
+    formatStamp: formatStamp, polish: polish, convert: convert, isCapStart: isCapStart, DEFAULTS: DEFAULTS
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+(function () {
+  'use strict';
+  var S = window.SRTCore;
+  var $ = function (id) { return document.getElementById(id); };
+  var KEY = 'srt-lyric-converter.v1';
+  var DEFAULT_RULES = { grouping: 'auto', gap: 0.5, maxChars: 60, capitalBreak: true, capitalize: true, trimPunct: true, precision: 2 };
+
+  function load(k, d) { try { var v = localStorage.getItem(KEY + '.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+  function save(k, v) { try { localStorage.setItem(KEY + '.' + k, JSON.stringify(v)); } catch (e) { } }
+
+  var rules = Object.assign({}, DEFAULT_RULES, load('rules', {}));
+  var docs = [], active = -1, view = 'lines', clickMode = 'split', uid = 0;
+
+  if (window.matchMedia && matchMedia('(hover: none)').matches) document.documentElement.classList.add('touch');
+
+  /* ---------- helpers ---------- */
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function clock(sec) { sec = Math.max(0, sec); var m = Math.floor(sec / 60), s = Math.floor(sec % 60); return m + ':' + String(s).padStart(2, '0'); }
+  function clockFine(sec) { sec = Math.max(0, sec); var m = Math.floor(sec / 60), s = (sec - m * 60).toFixed(2).padStart(5, '0'); return m + ':' + s; }
+  var toastTimer;
+  function toast(msg, isErr) {
+    var t = $('toast'); t.textContent = msg; t.classList.toggle('err', !!isErr); t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, isErr ? 5200 : 2400);
+  }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+  /* ---------- documents ---------- */
+  function makeDoc(name, raw, sample) {
+    var cues = S.parseSubtitles(raw);
+    if (!cues.length) return null;
+    return { id: ++uid, name: name, raw: raw, cues: cues, detected: S.detectKind(cues), byKind: {}, offset: 0, sample: !!sample, match: null };
+  }
+  function kindOf(doc) { return rules.grouping === 'auto' ? doc.detected : rules.grouping; }
+  function st(doc) {
+    var k = kindOf(doc);
+    if (!doc.byKind[k]) doc.byKind[k] = { kind: k, tokens: S.buildTokens(doc.cues, k), overrides: {}, edits: {}, undo: [], redo: [] };
+    return doc.byKind[k];
+  }
+  function linesOf(doc) {
+    if (doc.match && doc.match.on) return lyricLinesOf(doc);
+    var s = st(doc);
+    return S.buildLines({ tokens: s.tokens, kind: s.kind, overrides: s.overrides, edits: s.edits, offset: doc.offset }, rules);
+  }
+
+  /* ---------- lyric matching ---------- */
+  var matchUid = 0;
+  function heardWords(doc) {
+    var s = st(doc);
+    return s.tokens.map(function (t) { return { i: t.i, text: s.edits[t.i] !== undefined ? s.edits[t.i] : t.text, start: t.start, end: t.end }; })
+      .filter(function (w) { return w.text.trim() !== ''; });
+  }
+  function aligned(doc) {
+    var key = kindOf(doc) + '|' + JSON.stringify(st(doc).edits) + '|' + doc.match.id;
+    if (doc._alignKey !== key) { doc._align = S.alignLyrics(heardWords(doc), doc.match.lyrics); doc._alignKey = key; }
+    return doc._align;
+  }
+  function wordFixes(doc) {
+    var key = kindOf(doc) + '|' + JSON.stringify(st(doc).edits) + '|' + doc.match.id;
+    if (doc._fixKey !== key) {
+      var words = heardWords(doc), f = S.lyricFixes(words, doc.match.lyrics), byToken = {};
+      Object.keys(f.texts).forEach(function (wi) { byToken[words[wi].i] = f.texts[wi]; });
+      doc._fix = { byToken: byToken, changed: f.changed }; doc._fixKey = key;
+    }
+    return doc._fix;
+  }
+  function fitOf(a) { return a.found / Math.max(1, Math.min(a.heard || a.total, a.total)); }
+  function lyricLinesOf(doc) {
+    var A = aligned(doc), te = doc.match.timeEdits || {};
+    return A.lines.map(function (L, li) {
+      var moved = te[li] !== undefined, base = moved ? te[li] : L.start, gone = !!(doc.match.removed && doc.match.removed[li]);
+      return { start: base + doc.offset, text: S.polish(L.text, rules), first: li, tokens: [], lyric: true, li: li, conf: L.conf, estimated: L.estimated, moved: moved, empty: gone };
+    });
+  }
+  function applyMatch(doc, label, lyrics, resultId) {
+    commit(function (s, d) { d.match = { id: ++matchUid, label: label, lyrics: lyrics, timeEdits: {}, on: true, resultId: resultId || null }; }, doc);
+    var a = aligned(doc);
+    return a;
+  }
+  function queryFromName(name) {
+    return name.replace(/\.(srt|vtt|sbv|txt)$/i, '').replace(/^Sample - /, '')
+      .replace(/\s*[\(\[][^\)\]]*[\)\]]\s*/g, ' ').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function parseClock(v) {
+    v = String(v).trim().replace(/^\[|\]$/g, '');
+    var m = /^(?:(\d+):)?(\d+(?:[.,]\d+)?)$/.exec(v);
+    if (!m) return NaN;
+    return (m[1] ? +m[1] * 60 : 0) + parseFloat(m[2].replace(',', '.'));
+  }
+  function textOf(doc) { return S.toText(linesOf(doc), rules); }
+  function outName(doc) { return doc.name.replace(/\.(srt|vtt|sbv|txt)$/i, '') + '.txt'; }
+  function cur() { return docs[active] || null; }
+
+  function snap(doc) { var s = st(doc); return JSON.stringify({ o: s.overrides, e: s.edits, f: doc.offset, m: doc.match || null }); }
+  function restore(doc, json) { var s = st(doc), v = JSON.parse(json); s.overrides = v.o; s.edits = v.e; doc.offset = v.f; doc.match = v.m; }
+  function commit(mutate, target) {
+    var doc = target || cur(); if (!doc) return;
+    var s = st(doc), before = snap(doc);
+    mutate(s, doc);
+    if (snap(doc) === before) return;
+    s.undo.push(before); if (s.undo.length > 300) s.undo.shift();
+    s.redo = [];
+    render();
+  }
+  function undo() { var doc = cur(); if (!doc) return; var s = st(doc); if (!s.undo.length) return; s.redo.push(snap(doc)); restore(doc, s.undo.pop()); render(); toast('Undone'); }
+  function redo() { var doc = cur(); if (!doc) return; var s = st(doc); if (!s.redo.length) return; s.undo.push(snap(doc)); restore(doc, s.redo.pop()); render(); toast('Redone'); }
+
+  function addDocs(newDocs, failed) {
+    if (newDocs.length) {
+      docs = docs.filter(function (d) { return !d.sample; });
+      newDocs.forEach(function (d) { docs.push(d); });
+      active = docs.indexOf(newDocs[0]);
+      render();
+      toast(newDocs.length === 1 ? 'Converted ' + newDocs[0].name : 'Converted ' + newDocs.length + ' files');
+    }
+    if (failed.length) toast('No subtitle timings found in ' + failed.join(', ') + '. Each subtitle needs a line like 00:00:01,000 --> 00:00:02,000.', true);
+  }
+
+  function readFiles(list) {
+    var files = Array.prototype.slice.call(list || []);
+    if (!files.length) return;
+    Promise.all(files.map(function (f) {
+      return f.arrayBuffer().then(function (buf) { return { f: f, doc: makeDoc(f.name, S.decodeBytes(buf)) }; })
+        .catch(function () { return { f: f, doc: null }; });
+    })).then(function (res) {
+      addDocs(res.filter(function (r) { return r.doc; }).map(function (r) { return r.doc; }),
+              res.filter(function (r) { return !r.doc; }).map(function (r) { return r.f.name; }));
+    });
+  }
+
+  function loadText(text, name) {
+    var d = makeDoc(name, text);
+    if (d) addDocs([d], []); else addDocs([], [name]);
+    return !!d;
+  }
+
+  /* ---------- sample (original lines, word-by-word like a transcription app writes them) ---------- */
+  function sampleSrt() {
+    var phrases = [
+      [0.6, "the harbour lights are humming low tonight,"],
+      [4.9, "and every boat is drifting home"],
+      [8.8, "I count the waves, I count the stars"],
+      [12.6, "Nobody's waiting on the shore"],
+      [16.2, "so let the tide roll in slow -motion"],
+      [20.4, "We're almost home, we're almost home"]
+    ];
+    var n = 0, out = [];
+    function t(x) { var ms = Math.round(x * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60; return [h, m, s].map(function (v) { return String(v).padStart(2, '0'); }).join(':') + ',' + String(ms % 1000).padStart(3, '0'); }
+    phrases.forEach(function (p, pi) {
+      var time = p[0];
+      p[1].split(' ').forEach(function (w, wi) {
+        if (pi === 1 && wi === 0) time += 0.1;
+        if (pi === 2 && wi === 4) time += 0.25;
+        var d = 0.22 + w.replace(/\W/g, '').length * 0.045;
+        n++; out.push(n + '\n' + t(time) + ' --> ' + t(time + d) + '\n' + w + '\n');
+        time += d + 0.02;
+      });
+    });
+    return out.join('\n');
+  }
+
+  /* ---------- rendering ---------- */
+  var ICON_UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>';
+  var ICON_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+  var ICON_RESTORE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
+
+  function renderFiles() {
+    var ul = $('files');
+    ul.innerHTML = docs.map(function (d, i) {
+      var k = kindOf(d), n = linesOf(d).filter(function (l) { return !l.empty; }).length;
+      return '<li><button type="button" class="pick" data-i="' + i + '" aria-current="' + (i === active) + '">' +
+        '<span class="name">' + esc(d.name) + '</span>' +
+        '<span class="meta">' + (d.sample ? 'Sample · ' : '') + plural(d.cues.length, 'subtitle', 'subtitles') + ' → ' + plural(n, 'line', 'lines') + (d.match && d.match.on ? ' · matched to lyrics' : k === 'word' ? ' · word-by-word' : '') + '</span></button>' +
+        '<button type="button" class="icon-btn" data-remove="' + i + '" aria-label="Remove ' + esc(d.name) + '" title="Remove">' + ICON_X + '</button></li>';
+    }).join('');
+  }
+
+  function renderRules() {
+    $('grouping').value = rules.grouping;
+    $('gap').value = rules.gap; $('gapOut').textContent = Number(rules.gap).toFixed(2) + ' s';
+    $('maxChars').value = rules.maxChars; $('maxOut').textContent = rules.maxChars + ' ch';
+    $('capitalBreak').checked = rules.capitalBreak;
+    $('capitalize').checked = rules.capitalize;
+    $('trimPunct').checked = rules.trimPunct;
+    $('precision').value = String(rules.precision);
+    var doc = cur(), k = doc ? kindOf(doc) : rules.grouping;
+    var wordish = k === 'word' || (k === 'auto');
+    Array.prototype.forEach.call(document.querySelectorAll('.word-only'), function (el) { el.style.opacity = wordish ? '' : '.45'; el.querySelectorAll('input').forEach(function (i) { i.disabled = !wordish; }); });
+    $('groupingNote').textContent = doc
+      ? (rules.grouping === 'auto' ? 'Detected: ' + (doc.detected === 'word' ? 'word-by-word file (' + S.wordsPerCueLabel(doc.cues) + ')' : 'subtitles already hold whole lines') : '')
+      : '';
+  }
+
+  function displayWords(s, line) {
+    var firstVisible = true;
+    return line.tokens.map(function (i, pos) {
+      var tok = s.tokens[i], ed = s.edits[i], txt = ed !== undefined ? ed : tok.text, gone = txt.trim() === '';
+      var shown = gone ? tok.text : txt;
+      if (!gone && firstVisible && rules.capitalize) shown = shown.replace(/^(["“'(¿¡]*)(\p{Ll})/u, function (_, a, c) { return a + c.toUpperCase(); });
+      if (!gone) firstVisible = false;
+      var cls = 'w' + (pos === 0 ? ' first' : '') + (gone ? ' gone' : ed !== undefined ? ' edited' : '');
+      var title = pos === 0 ? clockFine(tok.start) + ' · starts this line'
+        : clockFine(tok.start) + (clickMode === 'split' ? ' · click to start a new line here' : ' · click to edit');
+      if (clickMode === 'edit') title = clockFine(tok.start) + (gone ? ' · removed, click to bring back' : ' · click to edit');
+      return '<button type="button" class="' + cls + '" data-i="' + i + '" title="' + esc(title) + '">' + esc(shown) + '</button>';
+    }).join(' ');
+  }
+
+  function renderLyricLines(lines) {
+    var html = lines.map(function (l) {
+      var chip = l.empty ? '<span></span>' : l.estimated
+        ? '<span class="chip est" title="None of these words were heard in the transcription, so this time is a guess between the lines around it. Click the time to set it, or remove the line if it isn’t sung.">Guessed</span>'
+        : l.conf < 0.5 ? '<span class="chip check" title="Only ' + Math.round(l.conf * 100) + '% of this line was heard in the transcription. Check the time.">Check</span>' : '<span></span>';
+      var act = l.empty
+        ? '<button type="button" class="icon-btn del" data-lrestore="' + l.li + '" title="Bring this line back" aria-label="Bring this line back">' + ICON_RESTORE + '</button>'
+        : '<button type="button" class="icon-btn del" data-ldel="' + l.li + '" title="Remove this line" aria-label="Remove this line">' + ICON_X + '</button>';
+      return '<li class="ln lyric' + (l.empty ? ' removed' : '') + '" data-li="' + l.li + '">' +
+        '<button type="button" class="stamp' + (l.moved ? ' moved' : '') + '" data-stamp="' + l.li + '" title="Click to change this time"' + (l.empty ? ' disabled' : '') + '>' + esc(S.formatStamp(l.start, rules.precision)) + '</button>' +
+        (l.empty ? '<div class="text words">' + esc(l.text) + '</div>'
+          : '<div class="text words" role="button" tabindex="0" data-ltext="' + l.li + '" title="Click to correct this lyric line">' + esc(l.text) + '</div>') + chip + act + '</li>';
+    }).join('');
+    var box = $('lines'), top = box.scrollTop;
+    box.innerHTML = html;
+    box.scrollTop = top;
+  }
+
+  function startStampEdit(btn, li) {
+    var doc = cur(), input = document.createElement('input');
+    input.className = 'stamp-input'; input.id = 'edit-time'; input.setAttribute('aria-label', 'Time for this line, minutes:seconds');
+    input.value = btn.textContent.replace(/^\[|\]$/g, '');
+    btn.replaceWith(input); input.focus(); input.select();
+    var done = false;
+    function finish(saveIt) {
+      if (done) return; done = true;
+      var v = parseClock(input.value);
+      if (!saveIt || isNaN(v)) { if (saveIt) toast('Use minutes:seconds, like 01:23.45', true); render(); return; }
+      commit(function (s, d) {
+        var base = Math.max(0, v - d.offset), auto = aligned(d).lines[li].start;
+        d.match.timeEdits = Object.assign({}, d.match.timeEdits);
+        if (Math.abs(base - auto) < 0.005) delete d.match.timeEdits[li]; else d.match.timeEdits[li] = Math.round(base * 1000) / 1000;
+      });
+      render();
+    }
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', function () { finish(true); });
+  }
+
+  /* lyric search */
+  var lastPrefill = '', searching = false;
+  function setStatus(msg, isErr) { var el = $('lyrStatus'); el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('err', !!isErr); }
+  function renderMatchSide(doc) {
+    var q = $('lyrQuery');
+    if (doc) {
+      var pre = queryFromName(doc.name);
+      if (!q.value || q.value === lastPrefill) { q.value = pre; }
+      lastPrefill = pre;
+    }
+    $('geniusLink').href = 'https://genius.com/search?q=' + encodeURIComponent(q.value || '');
+    var ms = $('matchState');
+    if (doc && doc.match) {
+      var a = aligned(doc);
+      ms.hidden = false;
+      ms.innerHTML = '<span><b>Lyrics:</b> ' + esc(doc.match.label) + '</span><span>' + a.found + ' of ' + a.total + ' lyric words heard (' + Math.round(fitOf(a) * 100) + '%)</span>' +
+        '<button type="button" class="link-btn" id="unmatch">Stop using these lyrics</button>';
+    } else ms.hidden = true;
+    var list = (doc && doc.results) || [];
+    $('lyrResults').innerHTML = list.map(function (r, i) {
+      var pct = Math.round(r.fit * 100), on = doc.match && doc.match.resultId === r.id;
+      return '<li><button type="button" data-result="' + i + '" aria-current="' + !!on + '" title="Use these lyrics">' +
+        '<span class="t">' + esc(r.track) + '</span><span class="pct' + (pct >= 50 ? ' good' : '') + '">' + pct + '%</span>' +
+        '<span class="a">' + esc(r.artist) + (r.duration ? ' · ' + clock(r.duration) : '') + '</span></button></li>';
+    }).join('');
+  }
+
+  function searchLyrics() {
+    var doc = cur(), q = $('lyrQuery').value.trim();
+    if (!doc) { toast('Load an .srt file first', true); return; }
+    if (!q) { toast('Type the artist and song title', true); $('lyrQuery').focus(); return; }
+    if (searching) return;
+    searching = true; $('lyrGo').disabled = true; setStatus('Searching LRCLIB for “' + q + '”…');
+    fetch('https://lrclib.net/api/search?q=' + encodeURIComponent(q))
+      .then(function (r) { if (!r.ok) throw new Error('LRCLIB answered ' + r.status); return r.json(); })
+      .then(function (list) {
+        var words = heardWords(doc), seen = {};
+        var cands = (Array.isArray(list) ? list : []).filter(function (x) { return !x.instrumental && (x.plainLyrics || x.syncedLyrics); }).slice(0, 25).map(function (x) {
+          var lyr = S.parseLyrics(x.plainLyrics || x.syncedLyrics), a = S.alignLyrics(words, lyr);
+          return { id: x.id, track: x.trackName || 'Untitled', artist: x.artistName || 'Unknown artist', duration: x.duration, lyrics: lyr, score: a.score, fit: fitOf(a) };
+        }).sort(function (a, b) { return b.score - a.score; }).filter(function (c) {
+          var k = (c.track + '|' + c.artist).toLowerCase(); if (seen[k]) return false; seen[k] = 1; return true;
+        });
+        doc.results = cands.slice(0, 6);
+        if (!cands.length) { setStatus('LRCLIB has no lyrics for “' + q + '”. Try artist and title together, or paste the lyrics below.', true); $('lyrPasteBox').open = true; }
+        else if (cands[0].fit >= 0.35) {
+          applyMatch(doc, cands[0].track + ' – ' + cands[0].artist, cands[0].lyrics, cands[0].id);
+          setStatus('Picked the closest match. Other versions are listed below.');
+          if (doc === cur()) { view = view === 'text' ? 'text' : 'lines'; }
+          toast('Lined up ' + plural(cands[0].lyrics.length, 'lyric line', 'lyric lines'));
+        } else {
+          setStatus('None of these look like your recording (best ' + Math.round(cands[0].fit * 100) + '%). Pick one anyway, try another search, or paste the lyrics.', true);
+        }
+        render();
+      })
+      .catch(function (err) {
+        setStatus('Couldn’t reach LRCLIB (' + (err && err.message || 'network error') + '). Paste the lyrics below instead.', true);
+        $('lyrPasteBox').open = true;
+      })
+      .then(function () { searching = false; $('lyrGo').disabled = false; });
+  }
+
+  function renderLines(doc, lines) {
+    var s = st(doc), html = [], prevEnd = null;
+    lines.forEach(function (l, li) {
+      var startTok = s.tokens[l.tokens[0]];
+      if (prevEnd !== null && startTok.start - prevEnd > 4) html.push('<li class="gap-mark" aria-hidden="true"></li>');
+      prevEnd = s.tokens[l.tokens[l.tokens.length - 1]].end;
+      html.push('<li class="ln' + (l.empty ? ' removed' : '') + '" data-first="' + l.first + '">' +
+        '<button type="button" class="icon-btn join" data-join="' + l.first + '" title="Join with the line above" aria-label="Join with the line above"' + (li === 0 ? ' hidden' : '') + '>' + ICON_UP + '</button>' +
+        '<span class="stamp">' + esc(S.formatStamp(l.start, rules.precision)) + '</span>' +
+        '<div class="words">' + displayWords(s, l) + '</div>' +
+        (l.empty
+          ? '<button type="button" class="icon-btn del" data-restore="' + l.first + '" title="Bring this line back" aria-label="Bring this line back">' + ICON_RESTORE + '</button>'
+          : '<button type="button" class="icon-btn del" data-del="' + l.first + '" title="Remove this line" aria-label="Remove this line">' + ICON_X + '</button>') +
+        '</li>');
+    });
+    var box = $('lines'), top = box.scrollTop;
+    box.innerHTML = html.join('');
+    box.scrollTop = top;
+  }
+
+  function render() {
+    var doc = cur(), lyricOn = !!(doc && doc.match && doc.match.on);
+    renderRules();
+    renderFiles();
+    renderMatchSide(doc);
+    $('empty').hidden = !!doc;
+    $('lines').hidden = !doc || view !== 'lines';
+    $('modeBar').hidden = !doc || view !== 'lines' || lyricOn;
+    $('lyricBar').hidden = !doc || !doc.match;
+    $('srcLyrics').setAttribute('aria-pressed', String(lyricOn));
+    $('srcTrans').setAttribute('aria-pressed', String(!lyricOn));
+    if (doc && doc.match) {
+      var al = lyricOn ? linesOf(doc).filter(function (l) { return !l.empty; }) : [];
+      var flagged = al.filter(function (l) { return l.estimated || l.conf < 0.5; }).length;
+      var guessed = al.filter(function (l) { return l.estimated; }).length;
+      var nfix = wordFixes(doc).changed;
+      $('fixWords').disabled = !nfix;
+      $('fixWords').classList.toggle('primary', !!nfix);
+      $('fixWords').classList.toggle('quiet', !nfix);
+      $('fixWords').textContent = nfix ? 'Fix ' + plural(nfix, 'misheard word', 'misheard words') : 'Words match the lyrics';
+      $('dropGuessed').hidden = !guessed;
+      $('dropGuessed').textContent = 'Remove ' + plural(guessed, 'guessed line', 'guessed lines');
+      $('lyricHint').textContent = lyricOn
+        ? 'Lines from “' + doc.match.label + '”, timed from your subtitles. ' + (flagged ? plural(flagged, 'line needs', 'lines need') + ' a check. ' : 'Every line was found. ') + 'Click a time to change it.'
+        : 'Showing the transcription as heard. Switch back to use the real lyrics.';
+    }
+    var wordOnly = document.querySelectorAll('#rules .word-only');
+    Array.prototype.forEach.call(wordOnly, function (el) { if (lyricOn) { el.style.opacity = '.45'; el.querySelectorAll('input').forEach(function (i) { i.disabled = true; }); } });
+    $('textView').hidden = !doc || view !== 'text';
+    ['copy', 'save', 'undo', 'redo', 'minus', 'plus', 'offset'].forEach(function (id) { $(id).disabled = !doc; });
+    $('saveAll').hidden = docs.filter(function (d) { return !d.sample; }).length < 2;
+    $('saveAll').textContent = 'Download all (' + docs.length + ')';
+    $('tabLines').setAttribute('aria-selected', String(view === 'lines'));
+    $('tabText').setAttribute('aria-selected', String(view === 'text'));
+    $('lines').className = 'lines mode-' + clickMode;
+    $('modeSplit').setAttribute('aria-pressed', String(clickMode === 'split'));
+    $('modeEdit').setAttribute('aria-pressed', String(clickMode === 'edit'));
+    $('modeHint').textContent = clickMode === 'split' ? 'Use ↑ to join a line onto the one above.' : 'Press Enter to save. Leave it empty to remove the word.';
+    var notice = $('notice');
+    if (doc && doc.sample) { notice.hidden = false; notice.textContent = 'This is a made-up sample so you can try things out. Drop your own .srt file to replace it.'; }
+    else notice.hidden = true;
+    if (!doc) { $('docName').textContent = 'Lyric sheet'; $('stats').textContent = ''; $('offset').value = ''; scheduleSave(); return; }
+    var s = st(doc), lines = linesOf(doc), shown = lines.filter(function (l) { return !l.empty; });
+    $('docName').textContent = outName(doc);
+    $('docName').title = outName(doc);
+    if (document.activeElement !== $('offset')) $('offset').value = doc.offset.toFixed(2);
+    $('undo').disabled = !s.undo.length; $('redo').disabled = !s.redo.length;
+    var end = doc.cues.reduce(function (m, c) { return Math.max(m, c.end); }, 0);
+    var edits = Object.keys(s.overrides).length + Object.keys(s.edits).length;
+    $('stats').textContent = plural(doc.cues.length, 'subtitle', 'subtitles') + ' → ' + plural(shown.length, 'line', 'lines') + ' · ' + clock(end) + ' long' + (edits ? ' · ' + plural(edits, 'manual change', 'manual changes') : '');
+    if (view === 'lines') { if (lyricOn) renderLyricLines(lines); else renderLines(doc, lines); }
+    else $('out').value = S.toText(lines, rules);
+    scheduleSave();
+  }
+
+  /* ---------- saving & copying ---------- */
+  var downloadsCap = null;
+  if (window.claude && typeof window.claude.use === 'function') {
+    try { downloadsCap = Promise.resolve(window.claude.use('downloads')).catch(function () { return null; }); } catch (e) { downloadsCap = null; }
+  }
+  function browserDownload(name, text) {
+    var url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    return Promise.resolve('saved');
+  }
+  function saveText(name, text) {
+    if (!downloadsCap) return browserDownload(name, text);
+    return downloadsCap.then(function (dl) {
+      if (!dl) return browserDownload(name, text);
+      return dl.save({ filename: name, data: text }).then(function () { return 'saved'; }, function (err) {
+        var code = err && err.code;
+        if (code === 'declined') return 'declined';
+        if (code === 'rate_limited') throw new Error('Another save is waiting for your answer. Try again in a moment.');
+        if (code === 'host_unavailable') throw new Error('This app can’t save files. Open the page in a browser, or use Copy text.');
+        throw new Error('Saving isn’t available here. Use Copy text instead.');
+      });
+    });
+  }
+  function saveDoc(doc) {
+    return saveText(outName(doc), textOf(doc)).then(function (r) { if (r === 'saved') toast('Saved ' + outName(doc)); return r; });
+  }
+
+  function copyText(text) {
+    function fallback() {
+      var ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); var ok = false; try { ok = document.execCommand('copy'); } catch (e) { } ta.remove();
+      if (ok) toast('Copied ' + plural(text.trim().split('\n').length, 'line', 'lines'));
+      else { view = 'text'; render(); $('out').focus(); $('out').select(); toast('Press Ctrl+C to copy the selected text'); }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast('Copied ' + plural(text.trim().split('\n').length, 'line', 'lines')); }, fallback);
+    } else fallback();
+  }
+
+  /* ---------- word editing ---------- */
+  function startEdit(btn, i) {
+    var doc = cur(), s = st(doc), tok = s.tokens[i];
+    var curText = s.edits[i] !== undefined ? s.edits[i] : tok.text;
+    var input = document.createElement('input');
+    input.className = 'w-input'; input.value = curText.trim() === '' ? tok.text : curText;
+    input.setAttribute('aria-label', 'Edit word'); input.id = 'edit-word';
+    input.style.width = Math.max(4, input.value.length + 2) + 'ch';
+    btn.replaceWith(input); input.focus(); input.select();
+    var done = false;
+    function finish(saveIt) {
+      if (done) return; done = true;
+      if (!saveIt) { render(); return; }
+      var v = input.value.replace(/\s+/g, ' ').trim();
+      commit(function (s2) { if (v === tok.text) delete s2.edits[i]; else s2.edits[i] = v; });
+      render();
+      var next = document.querySelector('.w[data-i="' + i + '"]'); if (next) next.focus();
+    }
+    input.addEventListener('input', function () { input.style.width = Math.max(4, input.value.length + 2) + 'ch'; });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', function () { finish(true); });
+  }
+
+  /* ---------- events ---------- */
+  function startLineEdit(el, li) {
+    var doc = cur(), input = document.createElement('input');
+    input.className = 'line-input'; input.id = 'edit-line'; input.setAttribute('aria-label', 'Lyric line');
+    input.value = doc.match.lyrics[li];
+    el.replaceWith(input); input.focus();
+    var done = false;
+    function finish(saveIt) {
+      if (done) return; done = true;
+      var v = input.value.replace(/\s+/g, ' ').trim();
+      if (!saveIt || v === doc.match.lyrics[li]) { render(); return; }
+      if (!v) { commit(function (s, d) { var r = Object.assign({}, d.match.removed); r[li] = true; d.match = Object.assign({}, d.match, { removed: r }); }); toast('Line removed · Ctrl+Z to undo'); return; }
+      commit(function (s, d) { var ly = d.match.lyrics.slice(); ly[li] = v; d.match = Object.assign({}, d.match, { lyrics: ly, id: ++matchUid }); });
+    }
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', function () { finish(true); });
+  }
+  $('lines').addEventListener('keydown', function (e) {
+    var el = e.target.closest && e.target.closest('[data-ltext]');
+    if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); startLineEdit(el, +el.dataset.ltext); }
+  });
+  $('lines').addEventListener('click', function (e) {
+    var lt = e.target.closest('[data-ltext]');
+    if (lt && cur() && cur().match) { startLineEdit(lt, +lt.dataset.ltext); return; }
+    var t = e.target.closest('button'); if (!t || !cur()) return;
+    if (t.dataset.stamp !== undefined) { startStampEdit(t, +t.dataset.stamp); return; }
+    if (t.dataset.ldel !== undefined || t.dataset.lrestore !== undefined) {
+      var lk = +(t.dataset.ldel !== undefined ? t.dataset.ldel : t.dataset.lrestore), rm = t.dataset.ldel !== undefined;
+      commit(function (s, d) { var r = Object.assign({}, d.match.removed); if (rm) r[lk] = true; else delete r[lk]; d.match = Object.assign({}, d.match, { removed: r }); });
+      if (rm) toast('Line removed · Ctrl+Z to undo');
+      return;
+    }
+    if (t.dataset.join !== undefined) { var j = +t.dataset.join; commit(function (s) { s.overrides[j] = false; }); toast('Joined with the line above'); return; }
+    if (t.dataset.del !== undefined) {
+      var li = t.closest('.ln'), ids = Array.prototype.map.call(li.querySelectorAll('.w'), function (b) { return +b.dataset.i; });
+      commit(function (s) { ids.forEach(function (i) { s.edits[i] = ''; }); }); toast('Line removed · Ctrl+Z to undo'); return;
+    }
+    if (t.dataset.restore !== undefined) {
+      var li2 = t.closest('.ln'), ids2 = Array.prototype.map.call(li2.querySelectorAll('.w'), function (b) { return +b.dataset.i; });
+      commit(function (s) { ids2.forEach(function (i) { delete s.edits[i]; }); }); return;
+    }
+    if (t.classList.contains('w')) {
+      var i = +t.dataset.i;
+      if (clickMode === 'edit') { startEdit(t, i); return; }
+      if (t.classList.contains('first')) return;
+      commit(function (s) { s.overrides[i] = true; });
+      var nb = document.querySelector('.w[data-i="' + i + '"]'); if (nb) nb.focus();
+    }
+  });
+
+  $('files').addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.remove !== undefined) {
+      var r = +t.dataset.remove, name = docs[r].name;
+      docs.splice(r, 1);
+      if (active >= docs.length) active = docs.length - 1; else if (r < active) active--;
+      render(); toast('Removed ' + name); return;
+    }
+    if (t.dataset.i !== undefined) { active = +t.dataset.i; render(); }
+  });
+
+  $('lyrSearch').addEventListener('submit', function (e) { e.preventDefault(); searchLyrics(); });
+  $('lyrQuery').addEventListener('input', function () { $('geniusLink').href = 'https://genius.com/search?q=' + encodeURIComponent($('lyrQuery').value); });
+  $('lyrPasteGo').addEventListener('click', function () {
+    var doc = cur(); if (!doc) { toast('Load an .srt file first', true); return; }
+    var lyr = S.parseLyrics($('lyrPaste').value);
+    if (!lyr.length) { toast('Paste the song lyrics first', true); return; }
+    var a = applyMatch(doc, 'pasted lyrics', lyr);
+    $('lyrPasteBox').open = false; $('lyrPaste').value = '';
+    var fit = fitOf(a);
+    if (fit < 0.3) toast('Only ' + Math.round(fit * 100) + '% of these lyric words were heard. Are they for this song?', true);
+    else toast('Lined up ' + plural(lyr.length, 'lyric line', 'lyric lines'));
+    setStatus('');
+  });
+  $('lyrResults').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-result]'), doc = cur(); if (!b || !doc || !doc.results) return;
+    var r = doc.results[+b.dataset.result];
+    applyMatch(doc, r.track + ' – ' + r.artist, r.lyrics, r.id);
+    toast('Using ' + r.track + ' – ' + r.artist);
+  });
+  $('matchState').addEventListener('click', function (e) {
+    if (e.target.id !== 'unmatch') return;
+    commit(function (s, d) { d.match = null; });
+    toast('Back to the transcription · Ctrl+Z to undo');
+  });
+  $('srcLyrics').addEventListener('click', function () { commit(function (s, d) { if (d.match) d.match = Object.assign({}, d.match, { on: true }); }); });
+  $('srcTrans').addEventListener('click', function () { commit(function (s, d) { if (d.match) d.match = Object.assign({}, d.match, { on: false }); }); });
+
+  $('file').addEventListener('change', function (e) { readFiles(e.target.files); e.target.value = ''; });
+  $('pasteGo').addEventListener('click', function () {
+    var v = $('pasteText').value;
+    if (!v.trim()) { toast('Paste some subtitle text first', true); return; }
+    if (loadText(v, 'Pasted subtitles.srt')) { $('pasteText').value = ''; $('pasteBox').open = false; }
+  });
+  document.addEventListener('paste', function (e) {
+    var tag = (e.target && e.target.tagName) || '';
+    if (/INPUT|TEXTAREA/.test(tag)) return;
+    var text = e.clipboardData && e.clipboardData.getData('text');
+    if (text && text.indexOf('-->') !== -1) { e.preventDefault(); loadText(text, 'Pasted subtitles.srt'); }
+  });
+
+  var dragDepth = 0;
+  function hasFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') !== -1; }
+  window.addEventListener('dragenter', function (e) { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; $('overlay').hidden = false; });
+  window.addEventListener('dragover', function (e) { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  window.addEventListener('dragleave', function (e) { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('overlay').hidden = true; });
+  window.addEventListener('drop', function (e) { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; $('overlay').hidden = true; readFiles(e.dataTransfer.files); });
+
+  function setRule(k, v) { rules[k] = v; save('rules', rules); render(); }
+  $('grouping').addEventListener('change', function (e) { setRule('grouping', e.target.value); });
+  $('gap').addEventListener('input', function (e) { setRule('gap', +e.target.value); });
+  $('maxChars').addEventListener('input', function (e) { setRule('maxChars', +e.target.value); });
+  $('capitalBreak').addEventListener('change', function (e) { setRule('capitalBreak', e.target.checked); });
+  $('capitalize').addEventListener('change', function (e) { setRule('capitalize', e.target.checked); });
+  $('trimPunct').addEventListener('change', function (e) { setRule('trimPunct', e.target.checked); });
+  $('precision').addEventListener('change', function (e) { setRule('precision', +e.target.value); });
+  $('resetRules').addEventListener('click', function () { rules = Object.assign({}, DEFAULT_RULES); save('rules', rules); render(); toast('Default rules restored'); });
+
+  function shift(by) { commit(function (s, doc) { doc.offset = Math.round((doc.offset + by) * 1000) / 1000; }); }
+  $('minus').addEventListener('click', function () { shift(-0.5); });
+  $('plus').addEventListener('click', function () { shift(0.5); });
+  $('offset').addEventListener('change', function (e) {
+    var v = parseFloat(String(e.target.value).replace(',', '.'));
+    if (isNaN(v)) { render(); return; }
+    commit(function (s, doc) { doc.offset = Math.round(v * 1000) / 1000; });
+  });
+  $('undo').addEventListener('click', undo);
+  $('redo').addEventListener('click', redo);
+  $('tabLines').addEventListener('click', function () { view = 'lines'; render(); });
+  $('tabText').addEventListener('click', function () { view = 'text'; render(); });
+  $('modeSplit').addEventListener('click', function () { clickMode = 'split'; render(); });
+  $('modeEdit').addEventListener('click', function () { clickMode = 'edit'; render(); });
+
+  $('copy').addEventListener('click', function () { var d = cur(); if (d) copyText(textOf(d)); });
+  $('save').addEventListener('click', function () {
+    var d = cur(); if (!d) return;
+    saveDoc(d).catch(function (err) { toast(err.message, true); });
+  });
+  $('saveAll').addEventListener('click', function () {
+    var list = docs.filter(function (d) { return !d.sample; }), i = 0;
+    (function next() {
+      if (i >= list.length) return;
+      saveDoc(list[i++]).then(function (r) { if (r !== 'declined') setTimeout(next, 350); }, function (err) { toast(err.message, true); });
+    })();
+  });
+
+  document.addEventListener('keydown', function (e) {
+    var tag = (e.target && e.target.tagName) || '';
+    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+    var mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+  });
+
+  $('fixWords').addEventListener('click', function () {
+    var doc = cur(); if (!doc || !doc.match) return;
+    var fx = wordFixes(doc), n = fx.changed;
+    if (!n) return;
+    commit(function (s, d) {
+      Object.keys(fx.byToken).forEach(function (i) {
+        var v = fx.byToken[i];
+        if (v === s.tokens[i].text) delete s.edits[i]; else s.edits[i] = v;
+      });
+      d.match = Object.assign({}, d.match, { on: false });
+    });
+    clickMode = 'split'; view = 'lines'; render();
+    toast('Fixed ' + plural(n, 'word', 'words') + ' to match the lyrics · Ctrl+Z to undo');
+  });
+  $('dropGuessed').addEventListener('click', function () {
+    var doc = cur(); if (!doc || !doc.match) return;
+    var ids = linesOf(doc).filter(function (l) { return l.estimated && !l.empty; }).map(function (l) { return l.li; });
+    commit(function (s, d) { var r = Object.assign({}, d.match.removed); ids.forEach(function (i) { r[i] = true; }); d.match = Object.assign({}, d.match, { removed: r }); });
+    toast('Removed ' + plural(ids.length, 'line', 'lines') + ' · Ctrl+Z to undo');
+  });
+
+  /* ---------- keep work across reloads (this browser only) ---------- */
+  var saveTimer = null;
+  function scheduleSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      var real = docs.filter(function (d) { return !d.sample; });
+      var data = {
+        active: Math.max(0, real.indexOf(cur())),
+        docs: real.map(function (d) {
+          var kinds = {};
+          Object.keys(d.byKind).forEach(function (k) { kinds[k] = { o: d.byKind[k].overrides, e: d.byKind[k].edits }; });
+          return { name: d.name, raw: d.raw, offset: d.offset, kinds: kinds, match: d.match };
+        })
+      };
+      try { localStorage.setItem(KEY + '.session', JSON.stringify(data)); }
+      catch (e) { try { localStorage.removeItem(KEY + '.session'); } catch (e2) { } }
+    }, 400);
+  }
+  function restoreSession() {
+    var data = load('session', null);
+    if (!data || !Array.isArray(data.docs) || !data.docs.length) return false;
+    data.docs.forEach(function (sd) {
+      var d = makeDoc(sd.name, sd.raw); if (!d) return;
+      d.offset = +sd.offset || 0;
+      d.match = sd.match || null;
+      if (d.match) d.match.id = ++matchUid;
+      Object.keys(sd.kinds || {}).forEach(function (k) {
+        if (k !== 'word' && k !== 'cue') return;
+        d.byKind[k] = { kind: k, tokens: S.buildTokens(d.cues, k), overrides: sd.kinds[k].o || {}, edits: sd.kinds[k].e || {}, undo: [], redo: [] };
+      });
+      docs.push(d);
+    });
+    if (!docs.length) return false;
+    active = Math.min(docs.length - 1, Math.max(0, data.active | 0));
+    return true;
+  }
+
+  /* ---------- start ---------- */
+  if (!restoreSession()) {
+    docs = [makeDoc('Sample - Harbour Lights.srt', sampleSrt(), true)]; active = 0;
+  }
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,418 @@
+/* SRT Lyric Converter — core logic (no DOM). Shared by the page and the tests. */
+(function (root) {
+  'use strict';
+
+  /* ---------- decoding ---------- */
+  function decodeBytes(buf) {
+    var b = new Uint8Array(buf);
+    if (b.length >= 2 && b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(b.subarray(2));
+    if (b.length >= 2 && b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder('utf-16be').decode(b.subarray(2));
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(b); }
+    catch (e) { return new TextDecoder('windows-1252').decode(b); }
+  }
+
+  /* ---------- parsing ---------- */
+  var TIME_RE = /(\d+:)?(\d{1,2}):(\d{1,2})(?:[,.](\d{1,3}))?/;
+  var ARROW_RE = /^\s*((?:\d+:)?\d{1,2}:\d{1,2}(?:[,.]\d{1,3})?)\s*-->\s*((?:\d+:)?\d{1,2}:\d{1,2}(?:[,.]\d{1,3})?)/;
+
+  function parseTime(s) {
+    var m = TIME_RE.exec(s);
+    if (!m) return NaN;
+    var h = m[1] ? parseInt(m[1], 10) : 0;
+    var frac = m[4] ? parseInt((m[4] + '00').slice(0, 3), 10) / 1000 : 0;
+    return h * 3600 + parseInt(m[2], 10) * 60 + parseInt(m[3], 10) + frac;
+  }
+
+  function cleanText(t) {
+    return t
+      .replace(/<[^>]*>/g, '')          // <i>, <font>, <c.color>, VTT <00:00:01.000>
+      .replace(/\{\\[^}]*\}/g, '')      // ASS overrides like {\an8}
+      .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/\\N/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /** Parse SRT (or WebVTT) text into [{start, end, text}] sorted by start time. */
+  function parseSubtitles(raw) {
+    var lines = String(raw).replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n');
+    var cues = [];
+    var timingIdx = [];
+    for (var i = 0; i < lines.length; i++) if (ARROW_RE.test(lines[i])) timingIdx.push(i);
+    for (var k = 0; k < timingIdx.length; k++) {
+      var ti = timingIdx[k];
+      var m = ARROW_RE.exec(lines[ti]);
+      var endLine = k + 1 < timingIdx.length ? timingIdx[k + 1] : lines.length;
+      var body = lines.slice(ti + 1, endLine);
+      // Drop the next cue's index number (and any VTT cue id) sitting right before the next timing line.
+      if (k + 1 < timingIdx.length) {
+        while (body.length && body[body.length - 1].trim() === '') body.pop();
+        if (body.length && /^\s*\d+\s*$/.test(body[body.length - 1])) body.pop();
+      }
+      // A blank line ends the cue text; anything after it (VTT NOTE/STYLE blocks) is ignored.
+      var text = [];
+      for (var j = 0; j < body.length; j++) {
+        if (body[j].trim() === '') { if (text.length) break; else continue; }
+        text.push(body[j]);
+      }
+      var start = parseTime(m[1]), end = parseTime(m[2]);
+      if (isNaN(start)) continue;
+      if (isNaN(end) || end < start) end = start;
+      var t = cleanText(text.join(' '));
+      if (t) cues.push({ start: start, end: end, text: t, n: cues.length });
+    }
+    cues.sort(function (a, b) { return a.start - b.start || a.n - b.n; });
+    return cues;
+  }
+
+  /* ---------- tokens ---------- */
+  function wordsPerCue(cues) {
+    if (!cues.length) return 0;
+    var w = 0;
+    cues.forEach(function (c) { w += c.text.split(' ').length; });
+    return w / cues.length;
+  }
+
+  /** 'word' when the file holds one word per cue (karaoke / word-level transcription), else 'cue'. */
+  function detectKind(cues) { return wordsPerCue(cues) <= 1.6 ? 'word' : 'cue'; }
+
+  function attachesToPrevious(w) {
+    return /^[-‐'’][\p{L}\p{N}]/u.test(w) || /^[,.;:!?…)\]"”]+$/u.test(w);
+  }
+
+  /**
+   * Turn cues into word tokens {text, start, end, hard}.
+   * kind 'cue': every cue starts a new line (hard break); word times are interpolated.
+   * kind 'word': fragments like "-trick" or "," are glued onto the previous word.
+   */
+  function buildTokens(cues, kind) {
+    var tokens = [];
+    cues.forEach(function (c) {
+      var words = c.text.split(' ').filter(Boolean);
+      var total = 0;
+      words.forEach(function (w) { total += w.length + 1; });
+      var dur = Math.max(0, c.end - c.start), acc = 0;
+      words.forEach(function (w, j) {
+        var ws = c.start + (total ? dur * acc / total : 0);
+        acc += w.length + 1;
+        var we = c.start + (total ? dur * acc / total : 0);
+        var prev = tokens[tokens.length - 1];
+        if (kind === 'word' && prev && attachesToPrevious(w) && ws - prev.end < 0.6) {
+          prev.text += w; prev.end = Math.max(prev.end, we); return;
+        }
+        if (kind === 'word' && prev && /[-‐]$/.test(prev.text) && /^[\p{L}\p{N}]/u.test(w) && ws - prev.end < 0.6) {
+          prev.text += w; prev.end = Math.max(prev.end, we); return;
+        }
+        tokens.push({ text: w, start: ws, end: we, hard: kind === 'cue' && j === 0 });
+      });
+    });
+    tokens.forEach(function (t, i) { t.i = i; });
+    return tokens;
+  }
+
+  /* ---------- line grouping ---------- */
+  var DEFAULTS = { gap: 0.5, capitalBreak: true, maxChars: 60, capitalize: true, trimPunct: true, precision: 2 };
+
+  function isCapStart(w) {
+    var m = /[\p{L}]/u.exec(w);
+    if (!m || m.index > 1) return false;                // must start (almost) with a letter
+    if (!/\p{Lu}/u.test(m[0])) return false;
+    if (/^["“(]?I(?:$|['’]|[,.!?])/.test(w)) return false; // "I", "I'm", "I've" sit mid-line all the time
+    return true;
+  }
+
+  function endsSentence(w) { return /[.?!…]["”')\]]*$/.test(w); }
+
+  function textLen(tokens, a, b) {
+    var n = 0;
+    for (var i = a; i < b; i++) n += tokens[i].text.length + (i > a ? 1 : 0);
+    return n;
+  }
+
+  function splitLong(tokens, a, b, maxChars, out) {
+    if (b - a < 2 || textLen(tokens, a, b) <= maxChars) return;
+    var total = textLen(tokens, a, b), best = -1, bestScore = -Infinity;
+    for (var k = a + 1; k < b; k++) {
+      var L = textLen(tokens, a, k), R = textLen(tokens, k, b);
+      var gap = Math.max(0, tokens[k].start - tokens[k - 1].end);
+      var score = Math.min(gap, 1.5) * 3
+        - Math.abs(L - R) / total * 2
+        + (/[,;:]$/.test(tokens[k - 1].text) ? 0.8 : 0)
+        + (isCapStart(tokens[k].text) ? 0.5 : /^\p{Lu}/u.test(tokens[k].text) ? 0.6 : 0)
+        + (L <= maxChars && R <= maxChars ? 0.5 : 0)   // one clean cut beats two
+        - (L < 8 || R < 8 ? 2 : 0);
+      if (score > bestScore) { bestScore = score; best = k; }
+    }
+    out[best] = true;
+    splitLong(tokens, a, best, maxChars, out);
+    splitLong(tokens, best, b, maxChars, out);
+  }
+
+  /** Automatic line-start flags for each token. */
+  function autoBreaks(tokens, kind, s) {
+    s = Object.assign({}, DEFAULTS, s);
+    var n = tokens.length, br = new Array(n).fill(false), why = new Array(n).fill('');
+    if (!n) return br;
+    br[0] = true;
+    for (var i = 1; i < n; i++) {
+      var t = tokens[i], p = tokens[i - 1];
+      if (t.hard) { br[i] = true; continue; }
+      if (kind === 'cue') continue;
+      if (endsSentence(p.text)) { br[i] = true; why[i] = 'sentence'; }
+      else if (s.capitalBreak && isCapStart(t.text)) { br[i] = true; why[i] = 'capital'; }
+      else if (t.start - p.end >= s.gap) { br[i] = true; why[i] = 'gap'; }
+    }
+    // A pause right after the first word of a line ("so … let the tide roll in")
+    // should not leave that word stranded on its own line.
+    if (kind === 'word') {
+      for (var o = 0; o + 1 < n; o++) {
+        if (br[o] && why[o + 1] === 'gap' && !endsSentence(tokens[o].text) && !/[,;:]$/.test(tokens[o].text)) {
+          br[o + 1] = false; why[o + 1] = '';
+        }
+      }
+    }
+    if (kind === 'word' && s.maxChars > 0) {
+      var starts = [];
+      for (var j = 0; j < n; j++) if (br[j]) starts.push(j);
+      starts.push(n);
+      for (var q = 0; q + 1 < starts.length; q++) splitLong(tokens, starts[q], starts[q + 1], s.maxChars, br);
+    }
+    return br;
+  }
+
+  /* ---------- output ---------- */
+  function formatStamp(sec, precision) {
+    var p = precision === 3 ? 3 : 2, unit = p === 3 ? 1000 : 100;
+    var v = Math.round(Math.max(0, sec) * unit);
+    var mm = Math.floor(v / (60 * unit)), ss = Math.floor(v / unit) % 60, fr = v % unit;
+    return '[' + String(mm).padStart(2, '0') + ':' + String(ss).padStart(2, '0') + '.' + String(fr).padStart(p, '0') + ']';
+  }
+
+  function polish(text, s) {
+    var t = text.replace(/\s+/g, ' ').replace(/\s+([,.;:!?…])/g, '$1').trim();
+    if (s.trimPunct) t = t.replace(/[\s,;:–—-]+$/u, '');
+    if (s.capitalize) t = t.replace(/^(["“'(¿¡]*)(\p{Ll})/u, function (_, a, c) { return a + c.toUpperCase(); });
+    return t;
+  }
+
+  /**
+   * Build the final lines.
+   * doc: {tokens, kind, overrides: {index: bool}, edits: {index: string}, offset}
+   * returns [{start, text, first, tokens:[index...]}]
+   */
+  function buildLines(doc, s) {
+    s = Object.assign({}, DEFAULTS, s);
+    var tokens = doc.tokens, br = autoBreaks(tokens, doc.kind, s);
+    var ov = doc.overrides || {}, ed = doc.edits || {};
+    Object.keys(ov).forEach(function (k) { var i = +k; if (i > 0 && i < br.length) br[i] = !!ov[k]; });
+    var lines = [], cur = null;
+    for (var i = 0; i < tokens.length; i++) {
+      if (br[i] || !cur) { cur = { idx: [] }; lines.push(cur); }
+      cur.idx.push(i);
+    }
+    var out = [];
+    lines.forEach(function (L) {
+      var vis = L.idx.filter(function (i) { return (ed[i] !== undefined ? ed[i] : tokens[i].text).trim() !== ''; });
+      if (!vis.length) { out.push({ start: tokens[L.idx[0]].start + (doc.offset || 0), text: '', first: L.idx[0], tokens: L.idx, empty: true }); return; }
+      var raw = vis.map(function (i) { return ed[i] !== undefined ? ed[i] : tokens[i].text; }).join(' ');
+      out.push({ start: tokens[vis[0]].start + (doc.offset || 0), text: polish(raw, s), first: L.idx[0], tokens: L.idx });
+    });
+    return out;
+  }
+
+  function toText(lines, s) {
+    s = Object.assign({}, DEFAULTS, s);
+    return lines.filter(function (l) { return !l.empty && l.text; })
+      .map(function (l) { return formatStamp(l.start, s.precision) + ' ' + l.text; }).join('\n') + '\n';
+  }
+
+  /** One-shot conversion, handy for tests and scripts. */
+  function convert(raw, s) {
+    var cues = parseSubtitles(raw), kind = (s && s.kind && s.kind !== 'auto') ? s.kind : detectKind(cues);
+    var doc = { tokens: buildTokens(cues, kind), kind: kind, overrides: {}, edits: {}, offset: (s && s.offset) || 0 };
+    return toText(buildLines(doc, s), s);
+  }
+
+  /* ---------- matching against real lyrics ---------- */
+  var SECTION_RE = /^[\[(]\s*(?:intro|verse|pre-?chorus|chorus|post-?chorus|hook|refrain|bridge|break|interlude|instrumental|outro|breakdown|drop|part|segment|skit|spoken|solo)\b[^\])]*[\])]$/i;
+
+  /** Clean pasted or downloaded lyrics into an array of lyric lines. */
+  function parseLyrics(text) {
+    var out = [];
+    String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function (raw, idx, all) {
+      var t = raw.replace(/^(\s*\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+/, '').trim();   // LRC timestamps
+      if (!t) return;
+      if (/^\[[^\]]*\]$/.test(t) || SECTION_RE.test(t)) return;                    // [Chorus], (Verse 2)
+      if (/^\d+\s+Contributors?/i.test(t) || /^Translations?$/i.test(t)) return;  // Genius page furniture
+      if (/^You might also like/i.test(t) || /^\d*\s*Embed$/i.test(t) || /^See .+ Live$/i.test(t)) return;
+      if (/Lyrics$/.test(t) && /Contributors?/i.test(t)) return;
+      t = t.replace(/\d*\s*Embed$/, '').replace(/\s*[\[(]?\s*[x×]\s*\d+\s*[\])]?$/i, '').trim();
+      if (t) out.push(t);
+    });
+    return out;
+  }
+
+  function normWord(w) {
+    return String(w).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+      .replace(/['’`]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+  }
+
+  function lev(a, b) {
+    if (a === b) return 0;
+    var prev = new Array(b.length + 1), curr = new Array(b.length + 1), i, j;
+    for (j = 0; j <= b.length; j++) prev[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      curr[0] = i;
+      for (j = 1; j <= b.length; j++) {
+        curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      var tmp = prev; prev = curr; curr = tmp;
+    }
+    return prev[b.length];
+  }
+
+  function wordScore(a, b, fuzzy) {
+    if (a === b) return 2;
+    if (!fuzzy || Math.min(a.length, b.length) < 3 || Math.abs(a.length - b.length) > 3) return -1;
+    var r = 1 - lev(a, b) / Math.max(a.length, b.length);
+    return r >= 0.6 ? 1 : -1;
+  }
+
+  /**
+   * Line up transcription words with real lyric lines.
+   * words: [{text, start, end}] (the transcription, in order)
+   * lyricLines: [string]
+   * Returns {lines:[{text, start, end, conf, estimated}], score, found, total}
+   */
+  function alignLyrics(words, lyricLines) {
+    var T = [], R = [];
+    words.forEach(function (w, wi) {
+      String(w.text).split(/\s+/).forEach(function (part) { var n = normWord(part); if (n) T.push({ n: n, w: part, src: wi, start: w.start, end: w.end }); });
+    });
+    var lineWords = lyricLines.map(function () { return 0; });
+    lyricLines.forEach(function (line, li) {
+      line.split(/\s+/).forEach(function (part) { var n = normWord(part); if (n) { R.push({ n: n, w: part, li: li, k: lineWords[li] }); lineWords[li]++; } });
+    });
+    var n = T.length, m = R.length;
+    if (!n || !m) return { lines: [], score: 0, found: 0, total: m };
+    var fuzzy = n * m <= 4e6, W = m + 1, GAP = -0.7;
+    var H = new Float32Array((n + 1) * W), D = new Uint8Array((n + 1) * W);
+    var i, j;
+    for (i = 1; i <= n; i++) D[i * W] = 2;
+    for (j = 1; j <= m; j++) D[j] = 3;
+    for (i = 1; i <= n; i++) {
+      var ti = T[i - 1].n, row = i * W, up = (i - 1) * W;
+      for (j = 1; j <= m; j++) {
+        var d = H[up + j - 1] + wordScore(ti, R[j - 1].n, fuzzy);
+        var u = H[up + j] + GAP, l = H[row + j - 1] + GAP;
+        if (d >= u && d >= l) { H[row + j] = d; D[row + j] = 1; }
+        else if (u >= l) { H[row + j] = u; D[row + j] = 2; }
+        else { H[row + j] = l; D[row + j] = 3; }
+      }
+    }
+    // Free end gaps: finish anywhere on the last row or column.
+    var bi = n, bj = m, best = H[n * W + m];
+    for (j = 0; j <= m; j++) if (H[n * W + j] > best) { best = H[n * W + j]; bi = n; bj = j; }
+    for (i = 0; i <= n; i++) if (H[i * W + m] > best) { best = H[i * W + m]; bi = i; bj = m; }
+    var match = new Int32Array(m).fill(-1), found = 0, path = [];
+    i = bi; j = bj;
+    while (i > 0 && j > 0) {
+      var dir = D[i * W + j];
+      if (dir === 1) {
+        var good = wordScore(T[i - 1].n, R[j - 1].n, fuzzy) > 0;
+        if (good) { match[j - 1] = i - 1; found++; }
+        path.push({ op: good ? 'match' : 'sub', t: i - 1, r: j - 1 });
+        i--; j--;
+      } else if (dir === 2) { path.push({ op: 'extra', t: i - 1 }); i--; }
+      else { path.push({ op: 'missing', r: j - 1 }); j--; }
+    }
+    path.reverse();
+
+    // Build timed lines.
+    var lines = lyricLines.map(function (text, li) { return { text: text, start: null, end: null, conf: 0, estimated: true, words: lineWords[li] }; });
+    var hits = lyricLines.map(function () { return 0; });
+    for (j = 0; j < m; j++) {
+      if (match[j] < 0) continue;
+      var L = lines[R[j].li], tw = T[match[j]];
+      hits[R[j].li]++;
+      if (L.start === null) { L.start = Math.max(0, tw.start - R[j].k * 0.25); L.firstHit = tw.start; }
+      L.end = tw.end;
+    }
+    lines.forEach(function (L, li) {
+      if (L.start !== null) { L.conf = L.words ? hits[li] / L.words : 0; L.estimated = false; }
+    });
+    // Keep times in order and never earlier than the end of the previous line's sung words.
+    var lastEnd = 0;
+    lines.forEach(function (L) {
+      if (L.start === null) return;
+      if (L.start < lastEnd) L.start = Math.min(L.firstHit, Math.max(lastEnd, L.start));
+      lastEnd = Math.max(lastEnd, L.end);
+    });
+    // Lines with no sung match get times spread between their neighbours.
+    for (var a = 0; a < lines.length; a++) {
+      if (lines[a].start !== null) continue;
+      var b = a; while (b < lines.length && lines[b].start === null) b++;
+      var from = a > 0 ? (lines[a - 1].end || lines[a - 1].start) : 0;
+      var to = b < lines.length ? lines[b].start : from + (b - a) * 3;
+      if (to < from) to = from;
+      var step = (to - from) / (b - a + 1);
+      for (var c = a; c < b; c++) { lines[c].start = from + step * (c - a + 1); lines[c].end = lines[c].start; }
+      a = b - 1;
+    }
+    lines.forEach(function (L) { delete L.firstHit; });
+    return { lines: lines, score: (2 * found) / (n + m), found: found, total: m, heard: n, _T: T, _R: R, _path: path };
+  }
+
+  /**
+   * Word fixes that make the transcription read like the real lyrics while keeping its timing.
+   * Returns {texts: {wordIndex: newText}, changed: n} where wordIndex indexes `words`.
+   * - misheard words are replaced by the lyric word (with the lyric's punctuation)
+   * - up to 4 lyric words the transcription skipped are added after the word before them
+   * - up to 3 stray extra words between matched words are removed
+   * Long unmatched stretches (lyrics that weren't sung, repeats the lyrics don't list) are left alone.
+   */
+  function lyricFixes(words, lyricLines) {
+    var a = alignLyrics(words, lyricLines), T = a._T || [], R = a._R || [], path = a._path || [];
+    var rep = T.map(function (t) { return t.w; }), drop = T.map(function () { return false; }), after = T.map(function () { return []; });
+    var q, k;
+    for (q = 0; q < path.length; q++) {
+      var p = path[q];
+      if (p.op === 'match' || p.op === 'sub') rep[p.t] = R[p.r].w;
+    }
+    function aligned(step) { return step && (step.op === 'match' || step.op === 'sub'); }
+    for (q = 0; q < path.length; q = k) {
+      k = q;
+      var op = path[q].op;
+      if (op !== 'extra' && op !== 'missing') { k = q + 1; continue; }
+      while (k < path.length && (path[k].op === 'extra' || path[k].op === 'missing')) k++;
+      var prev = path[q - 1], next = path[k];
+      if (!aligned(prev) || !aligned(next)) continue;            // only fix inside matched stretches
+      var run = path.slice(q, k);
+      var miss = run.filter(function (s) { return s.op === 'missing'; });
+      var extra = run.filter(function (s) { return s.op === 'extra'; });
+      if (miss.length && miss.length <= 4) miss.forEach(function (s) { after[prev.t].push(R[s.r].w); });
+      if (extra.length && extra.length <= 3) extra.forEach(function (s) { drop[s.t] = true; });
+    }
+    var byWord = {};
+    T.forEach(function (t, ti) {
+      var txt = drop[ti] ? '' : rep[ti];
+      if (after[ti].length) txt = (txt ? txt + ' ' : '') + after[ti].join(' ');
+      (byWord[t.src] = byWord[t.src] || []).push(txt);
+    });
+    var texts = {}, changed = 0;
+    Object.keys(byWord).forEach(function (wi) {
+      var nt = byWord[wi].filter(Boolean).join(' ');
+      if (nt !== String(words[wi].text).trim()) { texts[wi] = nt; changed++; }
+    });
+    return { texts: texts, changed: changed };
+  }
+
+  root.SRTCore = {
+    parseLyrics: parseLyrics, alignLyrics: alignLyrics, lyricFixes: lyricFixes, normWord: normWord,
+    wordsPerCue: wordsPerCue,
+    wordsPerCueLabel: function (cues) { return wordsPerCue(cues).toFixed(1) + ' words per subtitle'; },
+    decodeBytes: decodeBytes, parseTime: parseTime, parseSubtitles: parseSubtitles, detectKind: detectKind,
+    buildTokens: buildTokens, autoBreaks: autoBreaks, buildLines: buildLines, toText: toText,
+    formatStamp: formatStamp, polish: polish, convert: convert, isCapStart: isCapStart, DEFAULTS: DEFAULTS
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
