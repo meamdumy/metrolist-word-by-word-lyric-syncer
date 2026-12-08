@@ -40,4 +40,23 @@ const fixes = S.lyricFixes(heard, lyrics);
 assert.strictEqual(fixes.texts[1], 'sail');
 assert.strictEqual(fixes.texts[3], 'silver');
 
+// A whole unheard verse doesn't push out the lines that were heard
+const w = (t, s) => ({ text: t, start: s, end: s + 0.3 });
+const gap = S.alignLyrics([w('alpha', 10), w('beta', 10.4), w('omega', 30), w('psi', 30.4)],
+  ['alpha beta', 'one two three four five six', 'seven eight', 'omega psi']);
+assert.deepStrictEqual(gap.lines.map((l) => l.source), ['heard', 'guess', 'guess', 'heard']);
+assert.ok(gap.lines[1].start > 10.4 && gap.lines[2].start < 30);
+
+// Synced (LRC) lyrics fill unheard lines, shifted to the recording's clock
+const syn = S.parseSynced('[00:10.00] alpha beta gamma\n[00:14.00] delta epsilon\n[00:20.00] zeta eta theta\n[00:25.00] iota kappa\n[00:30.00]\n[00:31.00] lambda mu');
+assert.deepStrictEqual(syn.times, [10, 14, 20, 25, 31]);
+const filled = S.alignLyrics([w('alpha', 12), w('beta', 12.4), w('gamma', 12.8), w('delta', 16), w('epsilon', 16.4), w('iota', 27), w('kappa', 27.4)], syn.lines, syn.times);
+assert.deepStrictEqual(filled.lines.map((l) => l.source), ['heard', 'heard', 'lrclib', 'heard', 'lrclib']);
+assert.strictEqual(filled.lines[2].start, 22);
+assert.strictEqual(filled.lines[4].wordTimes.length, 2);
+
+// SRT output
+assert.strictEqual(S.toSrt([{ start: 1, end: 2.5, text: 'a' }, { start: 2, end: 3, text: 'b' }]),
+  '1\n00:00:01,000 --> 00:00:02,000\na\n\n2\n00:00:02,000 --> 00:00:03,000\nb\n');
+
 console.log('All tests passed');

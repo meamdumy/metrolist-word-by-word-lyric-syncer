@@ -213,9 +213,9 @@
     var out = [];
     lines.forEach(function (L) {
       var vis = L.idx.filter(function (i) { return (ed[i] !== undefined ? ed[i] : tokens[i].text).trim() !== ''; });
-      if (!vis.length) { out.push({ start: tokens[L.idx[0]].start + (doc.offset || 0), text: '', first: L.idx[0], tokens: L.idx, empty: true }); return; }
+      if (!vis.length) { out.push({ start: tokens[L.idx[0]].start + (doc.offset || 0), end: tokens[L.idx[0]].start + (doc.offset || 0), text: '', first: L.idx[0], tokens: L.idx, empty: true }); return; }
       var raw = vis.map(function (i) { return ed[i] !== undefined ? ed[i] : tokens[i].text; }).join(' ');
-      out.push({ start: tokens[vis[0]].start + (doc.offset || 0), text: polish(raw, s), first: L.idx[0], tokens: L.idx });
+      out.push({ start: tokens[vis[0]].start + (doc.offset || 0), end: tokens[vis[vis.length - 1]].end + (doc.offset || 0), text: polish(raw, s), first: L.idx[0], tokens: L.idx });
     });
     return out;
   }
@@ -225,6 +225,34 @@
     return lines.filter(function (l) { return !l.empty && l.text; })
       .map(function (l) { return formatStamp(l.start, s.precision) + ' ' + l.text; }).join('\n') + '\n';
   }
+
+  function srtTime(sec) {
+    var ms = Math.round(Math.max(0, sec) * 1000);
+    return [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60]
+      .map(function (v) { return String(v).padStart(2, '0'); }).join(':') + ',' + String(ms % 1000).padStart(3, '0');
+  }
+
+  /**
+   * Standard .srt text from [{start, end, text}].
+   * An entry ends at its own end time, never after the next one starts, and lasts at least 0.1 s.
+   */
+  function toSrt(entries, opts) {
+    var hold = (opts && opts.hold) || 0;
+    var list = entries.filter(function (e) { return e && !e.empty && String(e.text).trim(); })
+      .map(function (e) { return { start: Math.max(0, e.start), end: e.end, text: String(e.text).trim() }; });
+    // Starts must strictly increase (players dislike ties), and no cue may run into the next one.
+    var prevStart = -1;
+    list.forEach(function (e) { if (e.start <= prevStart + 0.0005) e.start = prevStart + 0.01; prevStart = e.start; });
+    return list.map(function (e, i) {
+      var next = list[i + 1], end = (e.end != null && e.end > e.start ? e.end : e.start + 2) + hold;
+      end = Math.max(end, e.start + 0.1);
+      if (next && end > next.start) end = next.start;
+      return (i + 1) + '\n' + srtTime(e.start) + ' --> ' + srtTime(end) + '\n' + e.text + '\n';
+    }).join('\n');
+  }
+
+  /** Word-level cues as .srt text, from [{text, start, end}] (Whisper output). */
+  function wordsToSrt(words) { return toSrt(words.map(function (w) { return { start: w.start, end: w.end, text: w.text }; })); }
 
   /** One-shot conversion, handy for tests and scripts. */
   function convert(raw, s) {
@@ -252,6 +280,28 @@
     return out;
   }
 
+  /** Time-synced lyrics ("[01:23.45] line") → {lines, times}; returns null when the text has no timestamps. */
+  function parseSynced(text) {
+    var lines = [], times = [], any = false;
+    String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function (raw) {
+      var m = /^\s*((?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+)\s*(.*)$/.exec(raw);
+      if (!m) return;
+      any = true;
+      var t = m[2].trim();
+      if (!t || /^\[[^\]]*\]$/.test(t) || SECTION_RE.test(t) || /^♪+$/.test(t)) return;
+      // A line may carry several stamps when it repeats: "[00:12.00][01:40.00] text"
+      m[1].match(/\[[^\]]+\]/g).forEach(function (st) {
+        var p = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/.exec(st);
+        times.push(+p[1] * 60 + +p[2] + (p[3] ? +('0.' + p[3]) : 0)); lines.push(t);
+      });
+    });
+    if (!any || !lines.length) return null;
+    var order = times.map(function (t, i) { return i; }).sort(function (a, b) { return times[a] - times[b]; });
+    return { lines: order.map(function (i) { return lines[i]; }), times: order.map(function (i) { return times[i]; }) };
+  }
+
+  function median(a) { var s = a.slice().sort(function (x, y) { return x - y; }); return s.length ? s[Math.floor(s.length / 2)] : 0; }
+
   function normWord(w) {
     return String(w).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
       .replace(/['’`]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
@@ -271,11 +321,13 @@
     return prev[b.length];
   }
 
+  // A mismatch (-0.9) costs slightly less than skipping one word on each side (-0.7 + -0.25),
+  // so a misheard word lines up with the lyric word it replaced.
   function wordScore(a, b, fuzzy) {
     if (a === b) return 2;
-    if (!fuzzy || Math.min(a.length, b.length) < 3 || Math.abs(a.length - b.length) > 3) return -1;
+    if (!fuzzy || Math.min(a.length, b.length) < 3 || Math.abs(a.length - b.length) > 3) return -0.9;
     var r = 1 - lev(a, b) / Math.max(a.length, b.length);
-    return r >= 0.6 ? 1 : -1;
+    return r >= 0.6 ? 1 : -0.9;
   }
 
   /**
@@ -284,7 +336,7 @@
    * lyricLines: [string]
    * Returns {lines:[{text, start, end, conf, estimated}], score, found, total}
    */
-  function alignLyrics(words, lyricLines) {
+  function alignLyrics(words, lyricLines, syncedTimes) {
     var T = [], R = [];
     words.forEach(function (w, wi) {
       String(w.text).split(/\s+/).forEach(function (part) { var n = normWord(part); if (n) T.push({ n: n, w: part, src: wi, start: w.start, end: w.end }); });
@@ -294,8 +346,17 @@
       line.split(/\s+/).forEach(function (part) { var n = normWord(part); if (n) { R.push({ n: n, w: part, li: li, k: lineWords[li] }); lineWords[li]++; } });
     });
     var n = T.length, m = R.length;
-    if (!n || !m) return { lines: [], score: 0, found: 0, total: m };
-    var fuzzy = n * m <= 4e6, W = m + 1, GAP = -0.7;
+    if (!m) return { lines: [], score: 0, found: 0, total: 0, heard: n };
+    if (!n) {
+      var hasT = syncedTimes && syncedTimes.length === lyricLines.length;
+      return { lines: lyricLines.map(function (text, li) {
+        var st = hasT ? syncedTimes[li] : li * 3, nx = hasT && li + 1 < lyricLines.length ? syncedTimes[li + 1] : st + 3;
+        return { text: text, start: st, end: Math.min(nx, st + 4), conf: 0, estimated: !hasT, source: hasT ? 'lrclib' : 'guess', words: lineWords[li], wordTimes: [] };
+      }), score: 0, found: 0, total: m, heard: 0 };
+    }
+    // Skipping a heard word (an extra or invented word) costs more than skipping a lyric word:
+    // whole verses often go unheard under loud music, but heard words are usually real.
+    var fuzzy = n * m <= 4e6, W = m + 1, GAP = -0.7, GAP_R = -0.25;
     var H = new Float32Array((n + 1) * W), D = new Uint8Array((n + 1) * W);
     var i, j;
     for (i = 1; i <= n; i++) D[i * W] = 2;
@@ -304,7 +365,7 @@
       var ti = T[i - 1].n, row = i * W, up = (i - 1) * W;
       for (j = 1; j <= m; j++) {
         var d = H[up + j - 1] + wordScore(ti, R[j - 1].n, fuzzy);
-        var u = H[up + j] + GAP, l = H[row + j - 1] + GAP;
+        var u = H[up + j] + GAP, l = H[row + j - 1] + GAP_R;
         if (d >= u && d >= l) { H[row + j] = d; D[row + j] = 1; }
         else if (u >= l) { H[row + j] = u; D[row + j] = 2; }
         else { H[row + j] = l; D[row + j] = 3; }
@@ -339,8 +400,32 @@
       L.end = tw.end;
     }
     lines.forEach(function (L, li) {
-      if (L.start !== null) { L.conf = L.words ? hits[li] / L.words : 0; L.estimated = false; }
+      if (L.start !== null) { L.conf = L.words ? hits[li] / L.words : 0; L.estimated = false; L.source = 'heard'; }
     });
+    // Human-timed lyrics (LRCLIB) fill the lines Whisper couldn't hear. Their clock is shifted to this
+    // recording using the lines that were heard clearly.
+    if (syncedTimes && syncedTimes.length === lines.length) {
+      var diffs = [];
+      lines.forEach(function (L, li) { if (L.start !== null && L.conf >= 0.6) diffs.push(L.firstHit - syncedTimes[li]); });
+      if (diffs.length >= 2) {
+        var off = median(diffs);
+        var near = diffs.filter(function (d) { return Math.abs(d - off) < 2.5; }).length;
+        if (near >= Math.max(2, diffs.length * 0.5)) {
+          lines.forEach(function (L, li) {
+            var guess = syncedTimes[li] + off;
+            var next = li + 1 < lines.length ? syncedTimes[li + 1] + off : guess + 4;
+            if (L.start === null) {
+              L.start = guess; L.firstHit = guess; L.end = Math.min(next, guess + 0.45 * Math.max(1, L.words) + 0.4);
+              L.estimated = false; L.source = 'lrclib';
+            } else if ((L.conf < 0.5 && Math.abs(L.start - guess) > 2) || Math.abs(L.start - guess) > 6) {
+              // Few words heard and far from the synced time, or wildly off: trust the synced time.
+              L.start = guess; L.firstHit = guess; L.end = Math.max(guess + 0.5, Math.min(next, L.end)); L.source = 'lrclib';
+            }
+          });
+          lines.offsetToSynced = off;
+        }
+      }
+    }
     // Keep times in order and never earlier than the end of the previous line's sung words.
     var lastEnd = 0;
     lines.forEach(function (L) {
@@ -355,12 +440,40 @@
       var from = a > 0 ? (lines[a - 1].end || lines[a - 1].start) : 0;
       var to = b < lines.length ? lines[b].start : from + (b - a) * 3;
       if (to < from) to = from;
-      var step = (to - from) / (b - a + 1);
-      for (var c = a; c < b; c++) { lines[c].start = from + step * (c - a + 1); lines[c].end = lines[c].start; }
+      // Share the gap by how many words each line has (long lines take longer to sing).
+      var weights = [], wsum = 0;
+      for (var c = a; c <= b && c <= lines.length; c++) { var wgt = c < b ? Math.max(1, lines[c].words) : 0; weights.push(wgt); wsum += wgt; }
+      var acc = 0, span = to - from, lead = Math.min(1, span * 0.1);
+      for (c = a; c < b; c++) {
+        lines[c].start = from + lead + (span - lead) * (acc / Math.max(1, wsum));
+        acc += weights[c - a];
+        lines[c].end = from + lead + (span - lead) * (acc / Math.max(1, wsum));
+        lines[c].source = 'guess';
+      }
       a = b - 1;
     }
+    // Per-word times for each lyric line: heard words keep Whisper's time, the rest are spread
+    // evenly between their neighbours (or across the line when nothing in it was heard).
+    var perLine = lines.map(function () { return []; });
+    for (j = 0; j < m; j++) perLine[R[j].li].push({ text: R[j].w, t: match[j] >= 0 && lines[R[j].li].source === 'heard' ? T[match[j]] : null });
+    lines.forEach(function (L, li) {
+      var ws = perLine[li], k2, nextStart = li + 1 < lines.length ? lines[li + 1].start : L.start + 4;
+      var lineEnd = Math.max(L.start + 0.3 * ws.length, Math.min(nextStart, L.end > L.start ? L.end : L.start + 0.45 * ws.length));
+      if (lineEnd > nextStart && nextStart > L.start) lineEnd = nextStart;
+      var times = ws.map(function (x) { return x.t ? { start: x.t.start, end: x.t.end } : null; });
+      for (k2 = 0; k2 < ws.length; k2++) {
+        if (times[k2]) continue;
+        var a2 = k2 - 1, b2 = k2; while (b2 < ws.length && !times[b2]) b2++;
+        var from2 = a2 >= 0 ? times[a2].end : L.start, to2 = b2 < ws.length ? times[b2].start : lineEnd;
+        if (to2 < from2) to2 = from2;
+        var gapN = b2 - k2, stp = (to2 - from2) / gapN;
+        for (var q2 = k2; q2 < b2; q2++) times[q2] = { start: from2 + stp * (q2 - k2), end: from2 + stp * (q2 - k2 + 1) };
+        k2 = b2 - 1;
+      }
+      L.wordTimes = ws.map(function (x, i2) { return { text: x.text, start: times[i2].start, end: Math.max(times[i2].start + 0.05, times[i2].end) }; });
+    });
     lines.forEach(function (L) { delete L.firstHit; });
-    return { lines: lines, score: (2 * found) / (n + m), found: found, total: m, heard: n, _T: T, _R: R, _path: path };
+    return { lines: lines, score: (2 * found) / (n + m), found: found, total: m, heard: n, offsetToSynced: lines.offsetToSynced, _T: T, _R: R, _path: path };
   }
 
   /**
@@ -408,7 +521,8 @@
   }
 
   root.SRTCore = {
-    parseLyrics: parseLyrics, alignLyrics: alignLyrics, lyricFixes: lyricFixes, normWord: normWord,
+    toSrt: toSrt, wordsToSrt: wordsToSrt, srtTime: srtTime,
+    parseSynced: parseSynced, parseLyrics: parseLyrics, alignLyrics: alignLyrics, lyricFixes: lyricFixes, normWord: normWord,
     wordsPerCue: wordsPerCue,
     wordsPerCueLabel: function (cues) { return wordsPerCue(cues).toFixed(1) + ' words per subtitle'; },
     decodeBytes: decodeBytes, parseTime: parseTime, parseSubtitles: parseSubtitles, detectKind: detectKind,

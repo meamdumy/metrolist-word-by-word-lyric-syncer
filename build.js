@@ -27,6 +27,7 @@ ${body.trim()}
 `;
 
 fs.writeFileSync(path.join(__dirname, 'index.html'), site);
+fs.copyFileSync(path.join(__dirname, 'src', 'whisper-worker.js'), path.join(__dirname, 'whisper-worker.js'));
 fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true });
 fs.writeFileSync(path.join(__dirname, 'dist', 'artifact.html'), head.trim() + '\n' + body.trim() + '\n');
 console.log('Built index.html and dist/artifact.html');
