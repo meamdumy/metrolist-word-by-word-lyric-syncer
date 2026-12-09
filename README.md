@@ -13,7 +13,7 @@ Prefer a time on each line only? Pick *A time on each line only* under Output:
 [00:00.60] The harbour lights are humming low tonight
 ```
 
-**Live site:** https://meamdumy.github.io/whisper-lyric-fetcher/
+**Live site:** https://meamdumy.github.io/metrolist-word-by-word-lyric-syncer/
 
 The site also opens `.lrc` files, word-timed or not, so you can load a lyric file, fix it and save it again.
 

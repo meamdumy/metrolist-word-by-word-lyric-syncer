@@ -28,10 +28,10 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 HOST, PORT = "127.0.0.1", 47823
 # The converter page itself, fetched from the public site and served from this helper's address.
-SITE = os.environ.get("SRT_SITE", "https://meamdumy.github.io/whisper-lyric-fetcher/")
+SITE = os.environ.get("SRT_SITE", "https://meamdumy.github.io/metrolist-word-by-word-lyric-syncer/")
 PAGE_FILES = {"/": ("index.html", "text/html; charset=utf-8"),
               "/index.html": ("index.html", "text/html; charset=utf-8"),
               "/whisper-worker.js": ("whisper-worker.js", "text/javascript; charset=utf-8"),
