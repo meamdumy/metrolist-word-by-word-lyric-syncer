@@ -1,6 +1,6 @@
-<title>SRT Lyric Converter</title>
+<title>Whisper Lyric Fetcher</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="Convert SRT subtitle files, including word-by-word transcriptions, into timed lyric lines like [00:05.38] The harbour lights are humming low tonight, and match them to the real lyrics.">
+<meta name="description" content="Turn a YouTube link, a song or an .srt file into word-timed lyrics like [00:05.38] <00:05.38>The <00:05.560>harbour <00:05.940>lights, with Whisper running in your browser.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -286,12 +286,12 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
 <div class="wrap">
   <header class="top">
     <div>
-      <h1>SRT Lyric <span>Converter</span><span class="version">v2</span></h1>
-      <p>Paste a YouTube link, drop a song or an .srt file, and get a timed lyric sheet with one line per lyric line, ready to copy or save as .txt or .srt. Whisper runs right in your browser.</p>
+      <h1>Whisper Lyric <span>Fetcher</span><span class="version">v2</span></h1>
+      <p>Paste a YouTube link, drop a song or an .srt file, and get lyrics with a time on every line and every word, ready to copy or save as .txt or .srt. Whisper runs right in your browser.</p>
     </div>
-    <div class="demo" aria-label="Example conversion">
-      <div><b>00:00:05,380 --&gt; 00:00:05,560</b> the</div>
-      <div><b>00:00:05,560 --&gt; 00:00:05,940</b> harbour<span class="arrow">→</span><span class="stamp">[00:05.38]</span> The harbour lights are humming…</div>
+    <div class="demo" aria-label="Example output">
+      <div><b>00:00:05,380 --&gt; 00:00:05,560</b> the<span class="arrow">·</span><b>00:00:05,560 --&gt; 00:00:05,940</b> harbour</div>
+      <div><span class="arrow">→</span><span class="stamp">[00:05.38]</span> &lt;00:05.38&gt;The &lt;00:05.560&gt;harbour &lt;00:05.940&gt;lights…</div>
     </div>
   </header>
 
@@ -333,8 +333,8 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
 
         <div class="pane" id="paneSub" role="tabpanel" aria-labelledby="tabSub" hidden>
           <label class="drop" id="drop">
-            <input type="file" id="file" accept=".srt,.vtt,.txt,application/x-subrip,text/vtt,text/plain" multiple>
-            <strong>Drop .srt files here</strong>
+            <input type="file" id="file" accept=".srt,.vtt,.lrc,.txt,application/x-subrip,text/vtt,text/plain" multiple>
+            <strong>Drop .srt or .lrc files here</strong>
             <small>or click to choose · several at once is fine</small>
           </label>
           <details class="paste" id="pasteBox">
@@ -413,7 +413,15 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
       <div class="sect">
         <p class="label">Output</p>
         <label class="field">
-          <span>Timestamp style</span>
+          <span>Lyric file format</span>
+          <select id="wordTimes">
+            <option value="1">A time on every word</option>
+            <option value="0">A time on each line only</option>
+          </select>
+          <small id="formatEg"></small>
+        </label>
+        <label class="field">
+          <span>Line timestamp</span>
           <select id="precision">
             <option value="2">[mm:ss.xx] hundredths, e.g. [00:05.38]</option>
             <option value="3">[mm:ss.xxx] milliseconds, e.g. [00:05.380]</option>
@@ -517,8 +525,8 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
   'use strict';
   var S = window.SRTCore;
   var $ = function (id) { return document.getElementById(id); };
-  var KEY = 'srt-lyric-converter.v1';
-  var DEFAULT_RULES = { grouping: 'auto', gap: 0.5, maxChars: 60, capitalBreak: true, capitalize: true, trimPunct: true, precision: 2 };
+  var KEY = 'srt-lyric-converter.v1';   // storage name from before the rename, so saved work carries over
+  var DEFAULT_RULES = { wordTimes: true, grouping: 'auto', gap: 0.5, maxChars: 60, capitalBreak: true, capitalize: true, trimPunct: true, precision: 2 };
 
   function load(k, d) { try { var v = localStorage.getItem(KEY + '.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
   function save(k, v) { try { localStorage.setItem(KEY + '.' + k, JSON.stringify(v)); } catch (e) { } }
@@ -586,8 +594,10 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
     var A = aligned(doc), te = doc.match.timeEdits || {};
     return A.lines.map(function (L, li) {
       var moved = te[li] !== undefined, base = moved ? te[li] : L.start, gone = !!(doc.match.removed && doc.match.removed[li]);
-      var len = L.end != null && L.end > L.start ? L.end - L.start : 0;
-      return { end: base + len + doc.offset, start: base + doc.offset, text: S.polish(L.text, rules), first: li, tokens: [], lyric: true, li: li, conf: L.conf,
+      var len = L.end != null && L.end > L.start ? L.end - L.start : 0, shift = base - L.start;
+      var words = S.polishWords((L.wordTimes || []).map(function (w) { return { text: w.text, start: Math.max(base, w.start + shift) + doc.offset }; }), rules);
+      if (!words.length) words = S.polishWords([{ text: L.text, start: base + doc.offset }], rules);
+      return { end: base + len + doc.offset, start: base + doc.offset, words: words, text: words.map(function (w) { return w.text; }).join(' '), first: li, tokens: [], lyric: true, li: li, conf: L.conf,
         estimated: L.source === 'guess', source: L.source, shift: base - L.start, wordTimes: L.wordTimes || [], moved: moved, empty: gone };
     });
   }
@@ -607,7 +617,11 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
     return (m[1] ? +m[1] * 60 : 0) + parseFloat(m[2].replace(',', '.'));
   }
   function textOf(doc) { return S.toText(linesOf(doc), rules); }
-  function outName(doc) { return doc.name.replace(/\.(srt|vtt|sbv|txt)$/i, '') + '.txt'; }
+  // A lyric file that came in as .txt/.lrc goes out with "(edited)" so it never replaces the original.
+  function outName(doc) {
+    var base = doc.name.replace(/\.(srt|vtt|sbv|txt|lrc)$/i, '');
+    return base + (/\.(txt|lrc)$/i.test(doc.name) ? ' (edited)' : '') + '.txt';
+  }
   function cur() { return docs[active] || null; }
 
   function snap(doc) { var s = st(doc); return JSON.stringify({ o: s.overrides, e: s.edits, f: doc.offset, m: doc.match || null }); }
@@ -712,11 +726,18 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
     $('capitalize').checked = rules.capitalize;
     $('trimPunct').checked = rules.trimPunct;
     $('precision').value = String(rules.precision);
+    $('wordTimes').value = rules.wordTimes ? '1' : '0';
+    var egStamp = rules.precision === 3 ? '[00:05.380]' : '[00:05.38]';
+    $('formatEg').textContent = rules.wordTimes
+      ? egStamp + ' <' + egStamp.slice(1, -1) + '>The <00:05.560>harbour <00:05.940>lights…'
+      : egStamp + ' The harbour lights…';
     var doc = cur(), k = doc ? kindOf(doc) : rules.grouping;
     var wordish = k === 'word' || (k === 'auto');
     Array.prototype.forEach.call(document.querySelectorAll('.word-only'), function (el) { el.style.opacity = wordish ? '' : '.45'; el.querySelectorAll('input').forEach(function (i) { i.disabled = !wordish; }); });
     $('groupingNote').textContent = doc
-      ? (rules.grouping === 'auto' ? 'Detected: ' + (doc.detected === 'word' ? 'word-by-word file (' + S.wordsPerCueLabel(doc.cues) + ')' : 'subtitles already hold whole lines') : '')
+      ? (rules.grouping === 'auto' ? 'Detected: ' + (doc.cues[0] && doc.cues[0].lineStart !== undefined
+          ? (doc.cues.length > doc.cues.filter(function (c) { return c.lineStart; }).length ? 'LRC lyrics with word times, lines kept as they are' : 'LRC lyrics, lines kept as they are')
+          : doc.detected === 'word' ? 'word-by-word file (' + S.wordsPerCueLabel(doc.cues) + ')' : 'subtitles already hold whole lines') : '')
       : '';
   }
 
@@ -1110,6 +1131,7 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
   $('capitalize').addEventListener('change', function (e) { setRule('capitalize', e.target.checked); });
   $('trimPunct').addEventListener('change', function (e) { setRule('trimPunct', e.target.checked); });
   $('precision').addEventListener('change', function (e) { setRule('precision', +e.target.value); });
+  $('wordTimes').addEventListener('change', function (e) { setRule('wordTimes', e.target.value === '1'); });
   $('resetRules').addEventListener('click', function () { rules = Object.assign({}, DEFAULT_RULES); save('rules', rules); render(); toast('Default rules restored'); });
 
   function shift(by) { commit(function (s, doc) { doc.offset = Math.round((doc.offset + by) * 1000) / 1000; }); }
@@ -1390,7 +1412,7 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
     var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 1800);
     return fetch(HELPER + '/status', { signal: ctl.signal, cache: 'no-store' })
       .then(function (r) { return r.json(); })
-      .then(function (j) { helperOk = !!(j && j.helper === 'srt-lyric-converter'); }, function () { helperOk = false; })
+      .then(function (j) { helperOk = !!(j && (j.helper === 'whisper-lyric-fetcher' || j.helper === 'srt-lyric-converter')); }, function () { helperOk = false; })
       .then(function () {
         clearTimeout(t);
         var st = $('helperState');

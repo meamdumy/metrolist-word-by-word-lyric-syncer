@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-YouTube audio helper for SRT Lyric Converter.
+YouTube audio helper for Whisper Lyric Fetcher.
 
 Browsers can't fetch audio from YouTube directly, so this small helper does it
 on your own computer with yt-dlp and hands the audio to the converter page.
@@ -28,10 +28,10 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 HOST, PORT = "127.0.0.1", 47823
 # The converter page itself, fetched from the public site and served from this helper's address.
-SITE = os.environ.get("SRT_SITE", "https://meamdumy.github.io/srt-lyric-converter/")
+SITE = os.environ.get("SRT_SITE", "https://meamdumy.github.io/whisper-lyric-fetcher/")
 PAGE_FILES = {"/": ("index.html", "text/html; charset=utf-8"),
               "/index.html": ("index.html", "text/html; charset=utf-8"),
               "/whisper-worker.js": ("whisper-worker.js", "text/javascript; charset=utf-8"),
@@ -68,7 +68,7 @@ def site_file(name):
     if hit and time.time() - hit[0] < 600:
         return hit[1]
     try:
-        req = urllib.request.Request(SITE + name, headers={"User-Agent": "SRTLyricHelper/" + VERSION})
+        req = urllib.request.Request(SITE + name, headers={"User-Agent": "WhisperLyricHelper/" + VERSION})
         with urllib.request.urlopen(req, timeout=20) as r:
             body = r.read()
         _site_cache[name] = (time.time(), body)
@@ -104,7 +104,7 @@ def download(url, folder):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "SRTLyricHelper/" + VERSION
+    server_version = "WhisperLyricHelper/" + VERSION
 
     def log_message(self, fmt, *args):  # quieter console
         sys.stdout.write("  " + (fmt % args) + "\n")
@@ -137,7 +137,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path)
         if self.headers.get("Origin") and not ALLOWED_ORIGINS.match(self.headers.get("Origin", "")):
-            return self.reply_json(403, {"error": "This helper only answers the SRT Lyric Converter page."})
+            return self.reply_json(403, {"error": "This helper only answers the Whisper Lyric Fetcher page."})
         if path.path in PAGE_FILES:
             name, ctype = PAGE_FILES[path.path]
             try:
@@ -156,14 +156,14 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         if path.path == "/status":
-            return self.reply_json(200, {"ok": True, "helper": "srt-lyric-converter", "version": VERSION,
+            return self.reply_json(200, {"ok": True, "helper": "whisper-lyric-fetcher", "version": VERSION,
                                          "yt_dlp": getattr(yt_dlp.version, "__version__", "?")})
         if path.path != "/audio":
             return self.reply_json(404, {"error": "Not found"})
         url = youtube_url((parse_qs(path.query).get("url") or [""])[0])
         if not url:
             return self.reply_json(400, {"error": "That isn't a YouTube or YouTube Music link."})
-        folder = tempfile.mkdtemp(prefix="srt-lyric-")
+        folder = tempfile.mkdtemp(prefix="whisper-lyric-")
         try:
             with LOCK:
                 print(f"Downloading audio: {url}")
@@ -202,7 +202,7 @@ def main():
         print(f"Port {PORT} is busy. Is the helper already running?")
         sys.exit(1)
     app = f"http://{HOST}:{PORT}/"
-    print(f"SRT Lyric Converter helper {VERSION} is running.")
+    print(f"Whisper Lyric Fetcher helper {VERSION} is running.")
     print(f"Open {app} and paste a YouTube link. Leave this window open; press Ctrl+C to stop.")
     if "--no-browser" not in sys.argv:
         threading.Timer(0.8, lambda: webbrowser.open(app)).start()

@@ -1,13 +1,21 @@
-# SRT Lyric Converter
+# Whisper Lyric Fetcher
 
-Turn a YouTube link, a song file or an `.srt` subtitle file into a timed lyric sheet:
+Turn a YouTube link, a song file or an `.srt` subtitle file into lyrics with a time on every line and every word (enhanced LRC):
+
+```
+[00:00.60] <00:00.60>The <00:00.940>harbour <00:01.390>lights <00:01.730>are <00:01.950>humming <00:02.470>low <00:02.730>tonight
+[00:05.00] <00:05.00>And <00:05.240>every <00:05.560>boat <00:05.850>is <00:06.040>drifting <00:06.510>home
+```
+
+Prefer a time on each line only? Pick *A time on each line only* under Output:
 
 ```
 [00:00.60] The harbour lights are humming low tonight
-[00:05.00] And every boat is drifting home
 ```
 
-**Live site:** https://meamdumy.github.io/srt-lyric-converter/
+**Live site:** https://meamdumy.github.io/whisper-lyric-fetcher/
+
+The site also opens `.lrc` files, word-timed or not, so you can load a lyric file, fix it and save it again.
 
 ## What's new in v2
 

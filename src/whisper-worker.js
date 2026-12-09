@@ -1,4 +1,4 @@
-/* SRT Lyric Converter — Whisper speech-to-text worker (runs in the browser, nothing is uploaded).
+/* Whisper Lyric Fetcher — Whisper speech-to-text worker (runs in the browser, nothing is uploaded).
  * Messages in:  {type:'run', model, device, audio: Float32Array (16 kHz mono), language}
  * Messages out: {type:'status', stage, text}
  *               {type:'download', file, loaded, total}

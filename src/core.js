@@ -1,4 +1,4 @@
-/* SRT Lyric Converter — core logic (no DOM). Shared by the page and the tests. */
+/* Whisper Lyric Fetcher — core logic (no DOM). Shared by the page and the tests. */
 (function (root) {
   'use strict';
 
@@ -33,12 +33,59 @@
       .trim();
   }
 
-  /** Parse SRT (or WebVTT) text into [{start, end, text}] sorted by start time. */
+  var LRC_LINE = /^\s*\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]\s?(.*)$/;
+  var WORD_TAG = /<(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)>/g;
+  function lrcSeconds(mm, ss) { return +mm * 60 + parseFloat(String(ss).replace(':', '.')); }
+
+  /**
+   * LRC lyrics ("[00:27.31] line") and enhanced LRC with word times
+   * ("[00:27.31] <00:27.31>You're <00:27.823>too …") as cues. Word-timed files give one cue per word,
+   * marked with lineStart so the file's own line breaks are kept.
+   */
+  function parseLrc(raw) {
+    var rows = [];
+    String(raw).replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n').forEach(function (ln) {
+      var m = LRC_LINE.exec(ln);
+      if (!m) return;
+      var start = lrcSeconds(m[1], m[2]), body = m[3].replace(/^(\s*\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+/, '');
+      if (!body.trim()) { rows.push({ start: start, gap: true }); return; }
+      var words = [], re = new RegExp(WORD_TAG.source, 'g'), mm, last = null;
+      var lead = body.split('<')[0].trim();
+      while ((mm = re.exec(body))) {
+        if (last) last.text = body.slice(last.from, mm.index).trim();
+        last = { start: lrcSeconds(mm[1], mm[2]), from: re.lastIndex };
+        words.push(last);
+      }
+      if (last) last.text = body.slice(last.from).trim();
+      words = words.filter(function (w) { return w.text; });
+      if (lead && words.length) words[0].text = lead + ' ' + words[0].text;
+      rows.push({ start: start, text: cleanText(body.replace(re, '')), words: words.length ? words : null });
+    });
+    var cues = [];
+    rows.forEach(function (r, i) {
+      if (r.gap) return;
+      var next = rows[i + 1], lineEnd = next ? next.start : r.start + 4;
+      if (r.words) {
+        r.words.forEach(function (w, k) {
+          var nx = k + 1 < r.words.length ? r.words[k + 1].start : Math.min(lineEnd, w.start + 1.2);
+          cues.push({ start: w.start, end: Math.max(w.start, nx), text: cleanText(w.text), lineStart: k === 0, n: cues.length });
+        });
+      } else if (r.text) {
+        cues.push({ start: r.start, end: Math.max(r.start, lineEnd), text: r.text, lineStart: true, n: cues.length });
+      }
+    });
+    cues = cues.filter(function (c) { return c.text; });
+    cues.sort(function (a, b) { return a.start - b.start || a.n - b.n; });
+    return cues;
+  }
+
+  /** Parse SRT, WebVTT or LRC text into [{start, end, text}] sorted by start time. */
   function parseSubtitles(raw) {
     var lines = String(raw).replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n');
     var cues = [];
     var timingIdx = [];
     for (var i = 0; i < lines.length; i++) if (ARROW_RE.test(lines[i])) timingIdx.push(i);
+    if (!timingIdx.length) return parseLrc(raw);
     for (var k = 0; k < timingIdx.length; k++) {
       var ti = timingIdx[k];
       var m = ARROW_RE.exec(lines[ti]);
@@ -74,7 +121,10 @@
   }
 
   /** 'word' when the file holds one word per cue (karaoke / word-level transcription), else 'cue'. */
-  function detectKind(cues) { return wordsPerCue(cues) <= 1.6 ? 'word' : 'cue'; }
+  function detectKind(cues) {
+    if (cues.length && cues[0].lineStart !== undefined) return 'cue';   // LRC: keep the file's own lines
+    return wordsPerCue(cues) <= 1.6 ? 'word' : 'cue';
+  }
 
   function attachesToPrevious(w) {
     return /^[-‐'’][\p{L}\p{N}]/u.test(w) || /^[,.;:!?…)\]"”]+$/u.test(w);
@@ -103,7 +153,8 @@
         if (kind === 'word' && prev && /[-‐]$/.test(prev.text) && /^[\p{L}\p{N}]/u.test(w) && ws - prev.end < 0.6) {
           prev.text += w; prev.end = Math.max(prev.end, we); return;
         }
-        tokens.push({ text: w, start: ws, end: we, hard: kind === 'cue' && j === 0 });
+        var hard = c.lineStart !== undefined ? (c.lineStart && j === 0) : (kind === 'cue' && j === 0);
+        tokens.push({ text: w, start: ws, end: we, hard: hard });
       });
     });
     tokens.forEach(function (t, i) { t.i = i; });
@@ -111,7 +162,7 @@
   }
 
   /* ---------- line grouping ---------- */
-  var DEFAULTS = { gap: 0.5, capitalBreak: true, maxChars: 60, capitalize: true, trimPunct: true, precision: 2 };
+  var DEFAULTS = { wordTimes: true, gap: 0.5, capitalBreak: true, maxChars: 60, capitalize: true, trimPunct: true, precision: 2 };
 
   function isCapStart(w) {
     var m = /[\p{L}]/u.exec(w);
@@ -196,6 +247,35 @@
   }
 
   /**
+   * The same clean-up as polish(), word by word, keeping each word's time:
+   * stray punctuation joins the word before it, the first word is capitalised,
+   * a dangling comma at the end goes. Times never run backwards.
+   */
+  function polishWords(words, s) {
+    var out = [];
+    words.forEach(function (w) {
+      var t = String(w.text).trim();
+      if (!t) return;
+      if (out.length && /^[,.;:!?…)\]"”]+$/u.test(t)) { out[out.length - 1].text += t; return; }
+      out.push({ text: t, start: w.start });
+    });
+    if (s.trimPunct && out.length) {
+      var last = out[out.length - 1];
+      last.text = last.text.replace(/[\s,;:–—-]+$/u, '');
+      if (!last.text) out.pop();
+    }
+    if (s.capitalize && out.length) out[0].text = out[0].text.replace(/^(["“'(¿¡]*)(\p{Ll})/u, function (_, a, c) { return a + c.toUpperCase(); });
+    for (var i = 1; i < out.length; i++) if (out[i].start < out[i - 1].start) out[i].start = out[i - 1].start;
+    return out;
+  }
+
+  /** Split a (possibly hand-edited, multi-word) token into words spread across its time. */
+  function tokenWords(text, start, end) {
+    var parts = String(text).trim().split(/\s+/).filter(Boolean), dur = Math.max(0, end - start);
+    return parts.map(function (p, k) { return { text: p, start: start + dur * k / parts.length }; });
+  }
+
+  /**
    * Build the final lines.
    * doc: {tokens, kind, overrides: {index: bool}, edits: {index: string}, offset}
    * returns [{start, text, first, tokens:[index...]}]
@@ -214,16 +294,39 @@
     lines.forEach(function (L) {
       var vis = L.idx.filter(function (i) { return (ed[i] !== undefined ? ed[i] : tokens[i].text).trim() !== ''; });
       if (!vis.length) { out.push({ start: tokens[L.idx[0]].start + (doc.offset || 0), end: tokens[L.idx[0]].start + (doc.offset || 0), text: '', first: L.idx[0], tokens: L.idx, empty: true }); return; }
-      var raw = vis.map(function (i) { return ed[i] !== undefined ? ed[i] : tokens[i].text; }).join(' ');
-      out.push({ start: tokens[vis[0]].start + (doc.offset || 0), end: tokens[vis[vis.length - 1]].end + (doc.offset || 0), text: polish(raw, s), first: L.idx[0], tokens: L.idx });
+      var off = doc.offset || 0, raw = [];
+      vis.forEach(function (i) {
+        raw = raw.concat(tokenWords(ed[i] !== undefined ? ed[i] : tokens[i].text, tokens[i].start + off, tokens[i].end + off));
+      });
+      var words = polishWords(raw, s);
+      if (!words.length) { out.push({ start: tokens[vis[0]].start + off, end: tokens[vis[0]].start + off, text: '', first: L.idx[0], tokens: L.idx, empty: true }); return; }
+      out.push({ start: words[0].start, end: tokens[vis[vis.length - 1]].end + off,
+        text: words.map(function (w) { return w.text; }).join(' '), words: words, first: L.idx[0], tokens: L.idx });
     });
     return out;
   }
 
+  /** "<00:27.823>" style word stamp: always milliseconds. */
+  function wordStamp(sec) { return formatStamp(sec, 3).replace(/^\[/, '<').replace(/\]$/, '>'); }
+
+  /**
+   * The lyric sheet as text. With s.wordTimes (the default) every word carries its own time,
+   * enhanced-LRC style:  [00:27.31] <00:27.31>You're <00:27.823>too <00:28.099>ignorant
+   * (the first word repeats the line's stamp). Without it: [00:27.31] You're too ignorant
+   */
   function toText(lines, s) {
     s = Object.assign({}, DEFAULTS, s);
     return lines.filter(function (l) { return !l.empty && l.text; })
-      .map(function (l) { return formatStamp(l.start, s.precision) + ' ' + l.text; }).join('\n') + '\n';
+      .map(function (l) {
+        var stamp = formatStamp(l.start, s.precision);
+        if (!s.wordTimes || !l.words || !l.words.length) return stamp + ' ' + l.text;
+        var prev = l.start;
+        return stamp + ' ' + l.words.map(function (w, k) {
+          if (k === 0) return '<' + stamp.slice(1, -1) + '>' + w.text;
+          var t = Math.max(prev, w.start); prev = t;
+          return wordStamp(t) + w.text;
+        }).join(' ');
+      }).join('\n') + '\n';
   }
 
   function srtTime(sec) {
@@ -268,7 +371,8 @@
   function parseLyrics(text) {
     var out = [];
     String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function (raw, idx, all) {
-      var t = raw.replace(/^(\s*\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+/, '').trim();   // LRC timestamps
+      var t = raw.replace(/^(\s*\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+/, '')             // LRC timestamps
+        .replace(/<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g, '').replace(/\s+/g, ' ').trim();  // word timestamps
       if (!t) return;
       if (/^\[[^\]]*\]$/.test(t) || SECTION_RE.test(t)) return;                    // [Chorus], (Verse 2)
       if (/^\d+\s+Contributors?/i.test(t) || /^Translations?$/i.test(t)) return;  // Genius page furniture
@@ -287,7 +391,7 @@
       var m = /^\s*((?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+)\s*(.*)$/.exec(raw);
       if (!m) return;
       any = true;
-      var t = m[2].trim();
+      var t = m[2].replace(/<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g, '').replace(/\s+/g, ' ').trim();
       if (!t || /^\[[^\]]*\]$/.test(t) || SECTION_RE.test(t) || /^♪+$/.test(t)) return;
       // A line may carry several stamps when it repeats: "[00:12.00][01:40.00] text"
       m[1].match(/\[[^\]]+\]/g).forEach(function (st) {
@@ -343,7 +447,14 @@
     });
     var lineWords = lyricLines.map(function () { return 0; });
     lyricLines.forEach(function (line, li) {
-      line.split(/\s+/).forEach(function (part) { var n = normWord(part); if (n) { R.push({ n: n, w: part, li: li, k: lineWords[li] }); lineWords[li]++; } });
+      // Parts with no letters ("&", "—") ride along with a neighbouring word so the text stays whole.
+      var lead = '', mine = [];
+      line.split(/\s+/).filter(Boolean).forEach(function (part) {
+        var n = normWord(part);
+        if (!n) { if (mine.length) mine[mine.length - 1].w += ' ' + part; else lead += (lead ? ' ' : '') + part; return; }
+        var r = { n: n, w: lead ? lead + ' ' + part : part, li: li, k: lineWords[li] };
+        lead = ''; mine.push(r); R.push(r); lineWords[li]++;
+      });
     });
     var n = T.length, m = R.length;
     if (!m) return { lines: [], score: 0, found: 0, total: 0, heard: n };
@@ -351,7 +462,9 @@
       var hasT = syncedTimes && syncedTimes.length === lyricLines.length;
       return { lines: lyricLines.map(function (text, li) {
         var st = hasT ? syncedTimes[li] : li * 3, nx = hasT && li + 1 < lyricLines.length ? syncedTimes[li + 1] : st + 3;
-        return { text: text, start: st, end: Math.min(nx, st + 4), conf: 0, estimated: !hasT, source: hasT ? 'lrclib' : 'guess', words: lineWords[li], wordTimes: [] };
+        var en = Math.min(nx, st + 0.45 * Math.max(1, lineWords[li]) + 0.4), parts = text.split(/\s+/).filter(Boolean);
+        return { text: text, start: st, end: en, conf: 0, estimated: !hasT, source: hasT ? 'lrclib' : 'guess', words: lineWords[li],
+          wordTimes: parts.map(function (p, k) { return { text: p, start: st + (en - st) * k / parts.length, end: st + (en - st) * (k + 1) / parts.length }; }) };
       }), score: 0, found: 0, total: m, heard: 0 };
     }
     // Skipping a heard word (an extra or invented word) costs more than skipping a lyric word:
@@ -389,6 +502,19 @@
     }
     path.reverse();
 
+    // A line's first (or last) word sometimes latches onto a stray sound seconds away from the rest
+    // of the line ("I" … 2.5 s … "can hear the bombs"). Drop such outliers so they get re-timed
+    // from their neighbours.
+    var lineJs = lyricLines.map(function () { return []; });
+    for (j = 0; j < m; j++) if (match[j] >= 0) lineJs[R[j].li].push(j);
+    lineJs.forEach(function (js) {
+      if (js.length < 3) return;
+      var g = [];
+      for (var q = 0; q + 1 < js.length; q++) g.push(T[match[js[q + 1]]].start - T[match[js[q]]].start);
+      if (g[0] > 1.2 && g[0] > 3 * Math.max(median(g.slice(1)), 0.2)) { match[js[0]] = -1; found--; js.shift(); g.shift(); }
+      if (js.length >= 3 && g[g.length - 1] > 1.2 && g[g.length - 1] > 3 * Math.max(median(g.slice(0, -1)), 0.2)) { match[js[js.length - 1]] = -1; found--; js.pop(); }
+    });
+
     // Build timed lines.
     var lines = lyricLines.map(function (text, li) { return { text: text, start: null, end: null, conf: 0, estimated: true, words: lineWords[li] }; });
     var hits = lyricLines.map(function () { return 0; });
@@ -420,6 +546,14 @@
             } else if ((L.conf < 0.5 && Math.abs(L.start - guess) > 2) || Math.abs(L.start - guess) > 6) {
               // Few words heard and far from the synced time, or wildly off: trust the synced time.
               L.start = guess; L.firstHit = guess; L.end = Math.max(guess + 0.5, Math.min(next, L.end)); L.source = 'lrclib';
+            } else if (lineJs[li].length >= 2 && L.firstHit < guess - 1.2) {
+              // First word heard well before the synced time while the rest of the line fits it:
+              // that first match was a stray sound.
+              var js2 = lineJs[li], t2 = T[match[js2[1]]].start;
+              if (t2 >= guess - 0.6) {
+                match[js2[0]] = -1; found--; js2.shift();
+                L.firstHit = t2; L.start = Math.max(guess - 0.3, t2 - R[js2[0]].k * 0.25);
+              }
             }
           });
           lines.offsetToSynced = off;
@@ -488,23 +622,35 @@
     var a = alignLyrics(words, lyricLines), T = a._T || [], R = a._R || [], path = a._path || [];
     var rep = T.map(function (t) { return t.w; }), drop = T.map(function () { return false; }), after = T.map(function () { return []; });
     var q, k;
-    for (q = 0; q < path.length; q++) {
-      var p = path[q];
-      if (p.op === 'match' || p.op === 'sub') rep[p.t] = R[p.r].w;
-    }
-    function aligned(step) { return step && (step.op === 'match' || step.op === 'sub'); }
+    // Word-level only, never whole lines. Correctly heard words take the lyric's spelling and
+    // punctuation. Anything else is a "slip": a stretch between two correctly heard words.
+    //  - a misheard word is replaced when it sounds like the lyric word ("grin" → "grand");
+    //  - a short slip (up to 3 words, inside one lyric line) is fixed in full: misheard words
+    //    swapped, skipped words added, stray extra words removed ("of gum" → "that I've grown");
+    //  - longer garbled stretches are left exactly as heard for you to check.
+    for (q = 0; q < path.length; q++) if (path[q].op === 'match') rep[path[q].t] = R[path[q].r].w;
+    function soundsLike(a, b) { return 1 - lev(a, b) / Math.max(a.length, b.length) >= 0.5; }
     for (q = 0; q < path.length; q = k) {
-      k = q;
-      var op = path[q].op;
-      if (op !== 'extra' && op !== 'missing') { k = q + 1; continue; }
-      while (k < path.length && (path[k].op === 'extra' || path[k].op === 'missing')) k++;
-      var prev = path[q - 1], next = path[k];
-      if (!aligned(prev) || !aligned(next)) continue;            // only fix inside matched stretches
-      var run = path.slice(q, k);
+      if (path[q].op === 'match') { k = q + 1; continue; }
+      k = q; while (k < path.length && path[k].op !== 'match') k++;
+      var run = path.slice(q, k), prev = path[q - 1], next = path[k];
+      var bounded = !!(prev && next);                                     // correctly heard words on both sides
+      var subs = run.filter(function (s) { return s.op === 'sub'; });
       var miss = run.filter(function (s) { return s.op === 'missing'; });
       var extra = run.filter(function (s) { return s.op === 'extra'; });
-      if (miss.length && miss.length <= 4) miss.forEach(function (s) { after[prev.t].push(R[s.r].w); });
-      if (extra.length && extra.length <= 3) extra.forEach(function (s) { drop[s.t] = true; });
+      var lyricLinesInRun = {};
+      run.forEach(function (s) { if (s.r != null) lyricLinesInRun[R[s.r].li] = 1; });
+      var small = bounded && run.length <= 3 && Object.keys(lyricLinesInRun).length <= 1;
+      if (small) {
+        var anchor = prev.t;                                   // skipped words follow the last heard word
+        run.forEach(function (s) {
+          if (s.op === 'sub') { rep[s.t] = R[s.r].w; anchor = s.t; }
+          else if (s.op === 'extra') { drop[s.t] = true; }
+          else after[anchor].push(R[s.r].w);
+        });
+      } else {
+        subs.forEach(function (s) { if (soundsLike(T[s.t].n, R[s.r].n)) rep[s.t] = R[s.r].w; });
+      }
     }
     var byWord = {};
     T.forEach(function (t, ti) {
@@ -521,7 +667,7 @@
   }
 
   root.SRTCore = {
-    toSrt: toSrt, wordsToSrt: wordsToSrt, srtTime: srtTime,
+    toSrt: toSrt, wordsToSrt: wordsToSrt, srtTime: srtTime, polishWords: polishWords, parseLrc: parseLrc, wordStamp: wordStamp,
     parseSynced: parseSynced, parseLyrics: parseLyrics, alignLyrics: alignLyrics, lyricFixes: lyricFixes, normWord: normWord,
     wordsPerCue: wordsPerCue,
     wordsPerCueLabel: function (cues) { return wordsPerCue(cues).toFixed(1) + ' words per subtitle'; },
