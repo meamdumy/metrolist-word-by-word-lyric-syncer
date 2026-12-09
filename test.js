@@ -81,6 +81,16 @@ const gf = S.lyricFixes(garbled, gl);
 [5, 6, 7, 8].forEach((i) => assert.strictEqual(gf.texts[i], undefined, 'garbled word ' + i + ' left alone'));
 assert.strictEqual(gf.texts[0], 'We');   // heard words still take the lyric's spelling
 
+// Censoring: whole curse words only, punctuation kept, two styles
+assert.strictEqual(S.censorWord('shit,', 'partial'), 's**t,');
+assert.strictEqual(S.censorWord("Fuckin'", 'partial'), "F****n'");
+assert.strictEqual(S.censorWord('bullshit!', 'full'), '********!');
+['class', 'assassin', 'passion', 'Scunthorpe', 'cockpit', 'peacock', 'glass'].forEach((w) => assert.strictEqual(S.censorWord(w, 'partial'), w, w));
+const cursed = wordSrt([['nobody', 1, 1.3], ['gives', 1.3, 1.6], ['a', 1.6, 1.7], ['shit', 1.7, 2.1]]);
+assert.strictEqual(S.convert(cursed, { censor: true }), '[00:01.00] <00:01.00>Nobody <00:01.300>gives <00:01.600>a <00:01.700>s**t\n');
+assert.strictEqual(S.convert(cursed, { censor: true, censorStyle: 'full', wordTimes: false }), '[00:01.00] Nobody gives a ****\n');
+assert.strictEqual(S.convert(cursed, {}), '[00:01.00] <00:01.00>Nobody <00:01.300>gives <00:01.600>a <00:01.700>shit\n');
+
 // SRT output
 assert.strictEqual(S.toSrt([{ start: 1, end: 2.5, text: 'a' }, { start: 2, end: 3, text: 'b' }]),
   '1\n00:00:01,000 --> 00:00:02,000\na\n\n2\n00:00:02,000 --> 00:00:03,000\nb\n');

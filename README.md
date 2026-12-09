@@ -17,6 +17,8 @@ Prefer a time on each line only? Pick *A time on each line only* under Output:
 
 The site also opens `.lrc` files, word-timed or not, so you can load a lyric file, fix it and save it again.
 
+**Clean versions:** turn on *Censor curse words* under Output to mask them in the sheet and in every download, either as `f**k` (first and last letter kept) or `****`. Only whole words are masked, so words like "class" or "Scunthorpe" are left alone, and lyric matching still uses the real words.
+
 ## What's new in v2
 
 - **Whisper in your browser.** Drop a song (MP3, M4A, WAV, FLAC, OGG or a video) and Whisper writes down every sung word with its time. It runs on your graphics card through WebGPU, or on the processor where WebGPU isn't available. Nothing is uploaded.

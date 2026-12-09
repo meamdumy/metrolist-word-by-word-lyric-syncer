@@ -266,7 +266,7 @@ input[type="range"] { flex: 1; accent-color: var(--accent-fill); min-width: 0; }
 .empty { padding: 56px 20px; text-align: center; color: var(--muted); display: grid; gap: 8px; justify-items: center; }
 .empty strong { color: var(--ink); font: 700 20px var(--font-display); }
 
-.how { margin-top: 22px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 28px; color: var(--muted); font-size: 13.5px; }
+.how { margin-top: 22px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 28px; color: var(--muted); font-size: 13.5px; }
 .how h3 { font: 700 14px var(--font-display); color: var(--ink); margin: 0 0 4px; }
 .how p { margin: 0; max-width: 60ch; }
 kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--surface); color: var(--ink); }
@@ -286,6 +286,8 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
   .ln .icon-btn { opacity: 1; }
   .lines { max-height: none; }
 }
+@media (max-width: 900px) { .how { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .how { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -430,12 +432,20 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
         <label class="field">
           <span>Line timestamp</span>
           <select id="precision">
-            <option value="2">[mm:ss.xx] hundredths, e.g. [00:05.38]</option>
-            <option value="3">[mm:ss.xxx] milliseconds, e.g. [00:05.380]</option>
+            <option value="2">[00:05.38] hundredths</option>
+            <option value="3">[00:05.380] milliseconds</option>
           </select>
         </label>
         <label class="check"><input type="checkbox" id="capitalize"><span>Capitalise the first word of each line</span></label>
         <label class="check"><input type="checkbox" id="trimPunct"><span>Drop commas left dangling at line ends</span></label>
+        <label class="check"><input type="checkbox" id="censor"><span>Censor curse words<br><small style="color:var(--muted)">In the sheet, the .txt and the .srt files. Matching still uses the real words.</small></span></label>
+        <label class="field" id="censorStyleBox">
+          <span>Censor style</span>
+          <select id="censorStyle">
+            <option value="partial">Keep first and last letter: f**k, s**t</option>
+            <option value="full">Hide the whole word: ****, ****</option>
+          </select>
+        </label>
         <button class="link-btn" type="button" id="resetRules">Restore default rules</button>
       </div>
     </aside>
@@ -517,6 +527,7 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
     <div><h3>Word-by-word files</h3><p>Transcription tools often write one word per subtitle. Words are joined into lines at pauses, at sentence ends and at capitalised words, and long lines are cut at their most natural break. Split pieces like <em>one</em> + <em>-trick</em> are glued back together.</p></div>
     <div><h3>Fixing lines by hand</h3><p>Click any word to start a new line there, or use the ↑ button to join a line onto the one above. Switch to “Fix its spelling” to correct a word; clear a word to remove it. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes.</p></div>
     <div><h3>Matching real lyrics</h3><p>Transcriptions mishear words. Find the song's lyrics and each real lyric line is lined up with the words that were heard, so you keep your file's timing with the correct words. Prefer your own line breaks? <em>Fix misheard words</em> corrects the transcription word by word instead. Lines marked <em>Check</em> or <em>Guessed</em> had little or nothing heard.</p></div>
+    <div><h3>Clean versions</h3><p>Turn on <em>Censor curse words</em> under Output to mask them in the sheet and every download, as f**k or ****. Only whole words are masked, so “class” or “Scunthorpe” stay as they are, and lyric matching still uses the real words.</p></div>
     <div><h3>Timing</h3><p>Each line takes the start time of its first word. Use Shift to move every timestamp earlier or later if your player runs ahead or behind. Your files never leave this browser.</p></div>
   </section>
 </div>
@@ -689,7 +700,7 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
   }
 
   /* ---------- line grouping ---------- */
-  var DEFAULTS = { wordTimes: true, gap: 0.5, capitalBreak: true, maxChars: 60, capitalize: true, trimPunct: true, precision: 2 };
+  var DEFAULTS = { wordTimes: true, censor: false, censorStyle: 'partial', gap: 0.5, capitalBreak: true, maxChars: 60, capitalize: true, trimPunct: true, precision: 2 };
 
   function isCapStart(w) {
     var m = /[\p{L}]/u.exec(w);
@@ -773,6 +784,38 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
     return t;
   }
 
+  /* ---------- censoring ---------- */
+  // Whole words only (after dropping apostrophes), so "class", "assassin" or "Scunthorpe" never match.
+  var CURSES = [
+    /^(mother|mutha|motha)?f+u+c+k+(a|ah|as|ed|er|ers|in|ing|ings|s|y|face|faces|head|heads|wit|wits|off|boy|boys|tard)?$/,
+    /^(motherfuckin|motherfucking)$/,
+    /^(bull|horse|dip|chicken|dog|holy|ape)?sh+i+t+(e|s|ty|tier|ter|ters|head|heads|hole|holes|ting|ted|load|show|faced|bag|bags|storm)?$/,
+    /^bi+t+c+h+(es|y|in|ing|ass|ez)?$/,
+    /^(dumb|jack|smart|bad|kick|hard|lard|fat|wise|kiss|half)?ass(es|hole|holes|hat|hats|wipe|wipes|clown)?$/,
+    /^cunts?$/, /^bastards?$/, /^dick(s|head|heads|hole)?$/, /^cock(s|sucker|suckers|sucking)?$/,
+    /^puss(y|ies)$/, /^whores?$/, /^sluts?$/, /^slutty$/, /^piss(ed|ing|es|er)?$/,
+    /^(god)?damn(ed|it|n)?$/, /^goddam$/, /^dammit$/, /^twats?$/, /^wank(er|ers|ing|s)?$/, /^pricks?$/,
+    /^nigg(a|as|az|ah|er|ers)$/, /^fag(s|got|gots|gy)?$/, /^retard(s|ed)?$/, /^tits?$/, /^titties$/
+  ];
+  function isCurse(w) {
+    var n = String(w).toLowerCase().replace(/['’]/g, '');
+    for (var i = 0; i < CURSES.length; i++) if (CURSES[i].test(n)) return true;
+    return false;
+  }
+  /** Mask curse words inside a word or phrase: "shit," → "s**t," (partial) or "****," (full). */
+  function censorWord(text, style) {
+    return String(text).replace(/[\p{L}'’]+/gu, function (core) {
+      if (!isCurse(core)) return core;
+      var letters = core.replace(/['’]/g, '').length, seen = 0;
+      return core.replace(/\p{L}/gu, function (ch) {
+        seen++;
+        if (style === 'full') return '*';
+        if (seen === 1 || (letters >= 4 && seen === letters)) return ch;
+        return '*';
+      });
+    });
+  }
+
   /**
    * The same clean-up as polish(), word by word, keeping each word's time:
    * stray punctuation joins the word before it, the first word is capitalised,
@@ -792,6 +835,7 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
       if (!last.text) out.pop();
     }
     if (s.capitalize && out.length) out[0].text = out[0].text.replace(/^(["“'(¿¡]*)(\p{Ll})/u, function (_, a, c) { return a + c.toUpperCase(); });
+    if (s.censor) out.forEach(function (w) { w.text = censorWord(w.text, s.censorStyle); });
     for (var i = 1; i < out.length; i++) if (out[i].start < out[i - 1].start) out[i].start = out[i - 1].start;
     return out;
   }
@@ -1194,6 +1238,7 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
   }
 
   root.SRTCore = {
+    censorWord: censorWord, isCurse: isCurse,
     toSrt: toSrt, wordsToSrt: wordsToSrt, srtTime: srtTime, polishWords: polishWords, parseLrc: parseLrc, wordStamp: wordStamp,
     parseSynced: parseSynced, parseLyrics: parseLyrics, alignLyrics: alignLyrics, lyricFixes: lyricFixes, normWord: normWord,
     wordsPerCue: wordsPerCue,
@@ -1210,7 +1255,7 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
   var S = window.SRTCore;
   var $ = function (id) { return document.getElementById(id); };
   var KEY = 'srt-lyric-converter.v1';   // storage name from before the rename, so saved work carries over
-  var DEFAULT_RULES = { wordTimes: true, grouping: 'auto', gap: 0.5, maxChars: 60, capitalBreak: true, capitalize: true, trimPunct: true, precision: 2 };
+  var DEFAULT_RULES = { wordTimes: true, censor: false, censorStyle: 'partial', grouping: 'auto', gap: 0.5, maxChars: 60, capitalBreak: true, capitalize: true, trimPunct: true, precision: 2 };
 
   function load(k, d) { try { var v = localStorage.getItem(KEY + '.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
   function save(k, v) { try { localStorage.setItem(KEY + '.' + k, JSON.stringify(v)); } catch (e) { } }
@@ -1411,6 +1456,9 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
     $('trimPunct').checked = rules.trimPunct;
     $('precision').value = String(rules.precision);
     $('wordTimes').value = rules.wordTimes ? '1' : '0';
+    $('censor').checked = !!rules.censor;
+    $('censorStyle').value = rules.censorStyle === 'full' ? 'full' : 'partial';
+    $('censorStyleBox').hidden = !rules.censor;
     var egStamp = rules.precision === 3 ? '[00:05.380]' : '[00:05.38]';
     $('formatEg').textContent = rules.wordTimes
       ? egStamp + ' <' + egStamp.slice(1, -1) + '>The <00:05.560>harbour <00:05.940>lights…'
@@ -1430,6 +1478,7 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
     return line.tokens.map(function (i, pos) {
       var tok = s.tokens[i], ed = s.edits[i], txt = ed !== undefined ? ed : tok.text, gone = txt.trim() === '';
       var shown = gone ? tok.text : txt;
+      if (!gone && rules.censor) shown = S.censorWord(shown, rules.censorStyle);
       if (!gone && firstVisible && rules.capitalize) shown = shown.replace(/^(["“'(¿¡]*)(\p{Ll})/u, function (_, a, c) { return a + c.toUpperCase(); });
       if (!gone) firstVisible = false;
       var cls = 'w' + (pos === 0 ? ' first' : '') + (gone ? ' gone' : ed !== undefined ? ' edited' : '');
@@ -1816,6 +1865,8 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
   $('trimPunct').addEventListener('change', function (e) { setRule('trimPunct', e.target.checked); });
   $('precision').addEventListener('change', function (e) { setRule('precision', +e.target.value); });
   $('wordTimes').addEventListener('change', function (e) { setRule('wordTimes', e.target.value === '1'); });
+  $('censor').addEventListener('change', function (e) { setRule('censor', e.target.checked); toast(e.target.checked ? 'Curse words censored' : 'Curse words shown'); });
+  $('censorStyle').addEventListener('change', function (e) { setRule('censorStyle', e.target.value); });
   $('resetRules').addEventListener('click', function () { rules = Object.assign({}, DEFAULT_RULES); save('rules', rules); render(); toast('Default rules restored'); });
 
   function shift(by) { commit(function (s, doc) { doc.offset = Math.round((doc.offset + by) * 1000) / 1000; }); }
@@ -2027,7 +2078,7 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
           words = words.concat(m.words);
           var done = (m.index + 1) / m.count, el = (performance.now() - started) / 1000;
           var left = done > 0.05 ? Math.max(0, el / done - el) : null;
-          jobUI({ pct: done, live: words.slice(-24).map(function (w) { return w.text; }).join(' '),
+          jobUI({ pct: done, live: words.slice(-24).map(function (w) { return rules.censor ? S.censorWord(w.text, rules.censorStyle) : w.text; }).join(' '),
             detail: 'Listening · ' + Math.round(done * 100) + '%' + (left != null ? ' · about ' + (left < 60 ? Math.ceil(left) + ' s' : Math.ceil(left / 60) + ' min') + ' left' : '') });
         } else if (m.type === 'done') { resolve(m.words); }
         else if (m.type === 'error') { reject(new Error(m.message)); }
@@ -2171,13 +2222,14 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
       var out = [];
       linesOf(doc).forEach(function (l) {
         if (l.empty) return;
-        l.wordTimes.forEach(function (w) { out.push({ text: w.text, start: w.start + l.shift + doc.offset, end: w.end + l.shift + doc.offset }); });
+        l.wordTimes.forEach(function (w) { out.push({ text: rules.censor ? S.censorWord(w.text, rules.censorStyle) : w.text, start: w.start + l.shift + doc.offset, end: w.end + l.shift + doc.offset }); });
       });
       return S.toSrt(out);
     }
     var fx = {};
     return S.toSrt(heardWords(doc).map(function (w) {
-      return { text: fx[w.i] !== undefined ? fx[w.i] : w.text, start: w.start + doc.offset, end: w.end + doc.offset };
+      var tx = fx[w.i] !== undefined ? fx[w.i] : w.text;
+      return { text: rules.censor ? S.censorWord(tx, rules.censorStyle) : tx, start: w.start + doc.offset, end: w.end + doc.offset };
     }));
   }
   function srtName(doc, kind) { return doc.name.replace(/\.(srt|vtt|sbv|txt)$/i, '') + (kind === 'words' ? ' (words).srt' : ' (lines).srt'); }

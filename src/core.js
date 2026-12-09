@@ -162,7 +162,7 @@
   }
 
   /* ---------- line grouping ---------- */
-  var DEFAULTS = { wordTimes: true, gap: 0.5, capitalBreak: true, maxChars: 60, capitalize: true, trimPunct: true, precision: 2 };
+  var DEFAULTS = { wordTimes: true, censor: false, censorStyle: 'partial', gap: 0.5, capitalBreak: true, maxChars: 60, capitalize: true, trimPunct: true, precision: 2 };
 
   function isCapStart(w) {
     var m = /[\p{L}]/u.exec(w);
@@ -246,6 +246,38 @@
     return t;
   }
 
+  /* ---------- censoring ---------- */
+  // Whole words only (after dropping apostrophes), so "class", "assassin" or "Scunthorpe" never match.
+  var CURSES = [
+    /^(mother|mutha|motha)?f+u+c+k+(a|ah|as|ed|er|ers|in|ing|ings|s|y|face|faces|head|heads|wit|wits|off|boy|boys|tard)?$/,
+    /^(motherfuckin|motherfucking)$/,
+    /^(bull|horse|dip|chicken|dog|holy|ape)?sh+i+t+(e|s|ty|tier|ter|ters|head|heads|hole|holes|ting|ted|load|show|faced|bag|bags|storm)?$/,
+    /^bi+t+c+h+(es|y|in|ing|ass|ez)?$/,
+    /^(dumb|jack|smart|bad|kick|hard|lard|fat|wise|kiss|half)?ass(es|hole|holes|hat|hats|wipe|wipes|clown)?$/,
+    /^cunts?$/, /^bastards?$/, /^dick(s|head|heads|hole)?$/, /^cock(s|sucker|suckers|sucking)?$/,
+    /^puss(y|ies)$/, /^whores?$/, /^sluts?$/, /^slutty$/, /^piss(ed|ing|es|er)?$/,
+    /^(god)?damn(ed|it|n)?$/, /^goddam$/, /^dammit$/, /^twats?$/, /^wank(er|ers|ing|s)?$/, /^pricks?$/,
+    /^nigg(a|as|az|ah|er|ers)$/, /^fag(s|got|gots|gy)?$/, /^retard(s|ed)?$/, /^tits?$/, /^titties$/
+  ];
+  function isCurse(w) {
+    var n = String(w).toLowerCase().replace(/['’]/g, '');
+    for (var i = 0; i < CURSES.length; i++) if (CURSES[i].test(n)) return true;
+    return false;
+  }
+  /** Mask curse words inside a word or phrase: "shit," → "s**t," (partial) or "****," (full). */
+  function censorWord(text, style) {
+    return String(text).replace(/[\p{L}'’]+/gu, function (core) {
+      if (!isCurse(core)) return core;
+      var letters = core.replace(/['’]/g, '').length, seen = 0;
+      return core.replace(/\p{L}/gu, function (ch) {
+        seen++;
+        if (style === 'full') return '*';
+        if (seen === 1 || (letters >= 4 && seen === letters)) return ch;
+        return '*';
+      });
+    });
+  }
+
   /**
    * The same clean-up as polish(), word by word, keeping each word's time:
    * stray punctuation joins the word before it, the first word is capitalised,
@@ -265,6 +297,7 @@
       if (!last.text) out.pop();
     }
     if (s.capitalize && out.length) out[0].text = out[0].text.replace(/^(["“'(¿¡]*)(\p{Ll})/u, function (_, a, c) { return a + c.toUpperCase(); });
+    if (s.censor) out.forEach(function (w) { w.text = censorWord(w.text, s.censorStyle); });
     for (var i = 1; i < out.length; i++) if (out[i].start < out[i - 1].start) out[i].start = out[i - 1].start;
     return out;
   }
@@ -667,6 +700,7 @@
   }
 
   root.SRTCore = {
+    censorWord: censorWord, isCurse: isCurse,
     toSrt: toSrt, wordsToSrt: wordsToSrt, srtTime: srtTime, polishWords: polishWords, parseLrc: parseLrc, wordStamp: wordStamp,
     parseSynced: parseSynced, parseLyrics: parseLyrics, alignLyrics: alignLyrics, lyricFixes: lyricFixes, normWord: normWord,
     wordsPerCue: wordsPerCue,
