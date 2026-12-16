@@ -5,8 +5,13 @@
  *               {type:'window', index, count, words:[{text,start,end}]}
  *               {type:'done', words, seconds}
  *               {type:'error', message}
+ *
+ * Forced alignment (as WhisperX does it, with the same English wav2vec2 model):
+ * Messages in:  {type:'align', audio: Float32Array (16 kHz mono vocals), lines:[{text, start, end}]}
+ * Messages out: {type:'status', stage:'align-model'|'align'} · {type:'align-progress', done, total}
+ *               {type:'aligned', lines:[[{text,start,end,score}] | null]}
  */
-import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+import { pipeline, env, AutoProcessor, AutoModelForCTC, Tensor } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
 
 env.allowLocalModels = false;
 
@@ -56,9 +61,11 @@ const storageReady = modelDir.then((dir) => {
 
 // Download the two big model files ourselves, with progress, streaming them straight to disk.
 async function prefetch(model, dtype) {
-  if (!(await storageReady)) return;
   const base = `https://huggingface.co/${model}/resolve/main/onnx/`;
-  const urls = [`${base}encoder_model${SUFFIX[dtype.encoder_model]}.onnx`, `${base}decoder_model_merged${SUFFIX[dtype.decoder_model_merged]}.onnx`];
+  return prefetchUrls([`${base}encoder_model${SUFFIX[dtype.encoder_model]}.onnx`, `${base}decoder_model_merged${SUFFIX[dtype.decoder_model_merged]}.onnx`]);
+}
+async function prefetchUrls(urls) {
+  if (!(await storageReady)) return;
   const todo = [];
   for (const u of urls) if (!(await opfsCache.match(u))) todo.push(u);
   if (!todo.length) return;
@@ -154,8 +161,141 @@ async function run({ model, device, dtype, audio, language, win, step, debug }) 
   post({ type: 'done', words: all, seconds: (performance.now() - t0) / 1000 });
 }
 
+/* ---------- forced alignment (WhisperX's method: wav2vec2 CTC + trellis/backtrack) ---------- */
+const CTC_ID = 'Xenova/wav2vec2-base-960h';   // ONNX version of WhisperX's English align model (WAV2VEC2_ASR_BASE_960H)
+let ctc = null, ctcProc = null, vocab = null, ctcKey = '', ctcDevice = 'wasm';
+async function loadCTC(dtype, gpu) {
+  dtype = dtype || 'fp16';   // fp16 times words the same as fp32 (checked against WhisperX) at half the download
+  const device = gpu ? 'webgpu' : 'wasm', key = dtype + '|' + device;
+  if (ctc && ctcKey === key) return;
+  if (ctc && ctc.dispose) { try { await ctc.dispose(); } catch (e) { /* ignore */ } }
+  ctc = null; ctcKey = key; ctcDevice = device;
+  post({ type: 'status', stage: 'align-model', text: 'Loading the word aligner' });
+  await prefetchUrls([`https://huggingface.co/${CTC_ID}/resolve/main/onnx/model${SUFFIX[dtype]}.onnx`]);
+  ctcProc = await AutoProcessor.from_pretrained(CTC_ID);
+  ctc = await AutoModelForCTC.from_pretrained(CTC_ID, { device, dtype });
+  vocab = await (await fetch(`https://huggingface.co/${CTC_ID}/resolve/main/vocab.json`)).json();
+}
+
+/** Characters of one line → CTC token ids, with the word each token belongs to (−1 = word gap). */
+function lineTokens(words) {
+  const delim = vocab['|'], tokens = [], owner = [];
+  words.forEach((w, wi) => {
+    const chars = [...w.toUpperCase()].filter((c) => c !== '|' && vocab[c] !== undefined);
+    if (!chars.length) return;                      // e.g. "2" or "—": timed from its neighbours later
+    if (tokens.length) { tokens.push(delim); owner.push(-1); }
+    for (const c of chars) { tokens.push(vocab[c]); owner.push(wi); }
+  });
+  return { tokens, owner };
+}
+
+/** Best monotonic path of the tokens through the frames — WhisperX's get_trellis + backtrack, line for line. */
+function forcedPath(em, T, V, tokens, blank) {
+  const J = tokens.length, W = J + 1, tr = new Float64Array((T + 1) * W);
+  tr[0] = 0;
+  for (let t = 1; t <= T; t++) tr[t * W] = tr[(t - 1) * W] + em[(t - 1) * V + blank];   // cumsum of blanks
+  for (let j = 1; j <= J; j++) tr[j] = -Infinity;                                       // trellis[0, -J:] = -inf
+  for (let t = Math.max(0, T + 1 - J); t <= T; t++) tr[t * W] = Infinity;               // trellis[-J:, 0] = +inf
+  for (let t = 0; t < T; t++) {
+    const row = t * W, next = row + W, e = t * V;
+    for (let j = 1; j <= J; j++) {
+      const stay = tr[row + j] + em[e + blank], change = tr[row + j - 1] + em[e + tokens[j - 1]];
+      tr[next + j] = stay > change ? stay : change;
+    }
+  }
+  // The path may finish before the window ends: start from the best frame for the last token.
+  let tStart = 0, best = -Infinity;
+  for (let t = 0; t <= T; t++) if (tr[t * W + J] > best) { best = tr[t * W + J]; tStart = t; }
+  const path = [];                                   // [{tok, frame, prob}]
+  let j = J;
+  for (let t = tStart; t > 0; t--) {
+    const e = (t - 1) * V;
+    const stay = tr[(t - 1) * W + j] + em[e + blank], change = tr[(t - 1) * W + j - 1] + em[e + tokens[j - 1]];
+    const changed = change > stay;
+    path.push({ tok: j - 1, frame: t - 1, prob: Math.exp(em[e + (changed ? tokens[j - 1] : blank)]) });
+    if (changed) { j--; if (j === 0) return path.reverse(); }
+  }
+  return null;                                       // couldn't fit every letter
+}
+
+// float16 → float32 (logits come back as half floats from the fp16 model on the graphics card)
+function halfToFloat(h) {
+  const s = (h & 0x8000) ? -1 : 1, e = (h >> 10) & 0x1f, f = h & 0x3ff;
+  if (e === 0) return s * Math.pow(2, -14) * (f / 1024);
+  if (e === 31) return f ? NaN : s * Infinity;
+  return s * Math.pow(2, e - 15) * (1 + f / 1024);
+}
+function logitsF32(t) {
+  if (t.type !== 'float16') return t.data;
+  const d = t.data;
+  if (typeof Float16Array !== 'undefined' && d instanceof Float16Array) return Float32Array.from(d);
+  const out = new Float32Array(d.length);
+  for (let i = 0; i < d.length; i++) out[i] = halfToFloat(d[i]);
+  return out;
+}
+
+async function alignLines({ audio, lines, dtype, normalize, gpu }) {
+  try {
+    await loadCTC(dtype, gpu);
+    if (gpu) await ctc({ input_values: new Tensor('float32', new Float32Array(SR), [1, SR]) });   // graphics card check
+  } catch (e) {
+    if (!gpu) throw e;
+    await loadCTC(dtype, false);                    // some graphics cards can't run it: the processor always can
+  }
+  post({ type: 'status', stage: 'align', text: 'Lining up the words' });
+  const blank = vocab['<pad>'] !== undefined ? vocab['<pad>'] : 0, out = [];
+  for (let li = 0; li < lines.length; li++) {
+    const ln = lines[li], text = String(ln.text || '').trim();
+    const s = Math.max(0, Math.floor(ln.start * SR)), e = Math.min(audio.length, Math.ceil(ln.end * SR));
+    const words = text.split(/\s+/).filter(Boolean);
+    let result = null;
+    if (words.length && e - s >= 0.3 * SR) {
+      const { tokens, owner } = lineTokens(words);
+      const slice = audio.slice(s, e);
+      // WhisperX feeds its torchaudio model the raw waveform; normalize:true uses the Hugging Face preprocessor instead.
+      const inputs = normalize ? await ctcProc(slice) : { input_values: new Tensor('float32', slice, [1, slice.length]) };
+      const { logits } = await ctc(inputs);
+      const T = logits.dims[1], V = logits.dims[2], L = logitsF32(logits);
+      if (tokens.length && tokens.length <= T) {
+        const em = new Float32Array(T * V);       // log-softmax per frame
+        for (let t = 0; t < T; t++) {
+          let mx = -Infinity; for (let v = 0; v < V; v++) mx = Math.max(mx, L[t * V + v]);
+          let sum = 0; for (let v = 0; v < V; v++) sum += Math.exp(L[t * V + v] - mx);
+          const lse = mx + Math.log(sum);
+          for (let v = 0; v < V; v++) em[t * V + v] = L[t * V + v] - lse;
+        }
+        const path = forcedPath(em, T, V, tokens, blank);
+        if (path) {
+          const ratio = (e - s) / SR / T, base = s / SR;
+          const span = words.map(() => ({ f0: Infinity, f1: -1, p: 0, n: 0 }));
+          for (const pt of path) {
+            const wi = owner[pt.tok]; if (wi < 0) continue;
+            const sp = span[wi];
+            sp.f0 = Math.min(sp.f0, pt.frame); sp.f1 = Math.max(sp.f1, pt.frame + 1); sp.p += pt.prob; sp.n++;
+          }
+          result = words.map((w, wi) => {
+            const sp = span[wi];
+            return sp.n ? { text: w, start: base + sp.f0 * ratio, end: base + sp.f1 * ratio, score: sp.p / sp.n } : { text: w, start: null, end: null, score: null };
+          });
+          for (let i = 0; i < result.length; i++) {      // words with no letters take their neighbours' time
+            if (result[i].start != null) continue;
+            const prev = result.slice(0, i).reverse().find((r) => r.end != null), next = result.slice(i + 1).find((r) => r.start != null);
+            result[i].start = prev ? prev.end : next ? next.start : base;
+            result[i].end = next ? next.start : result[i].start + 0.2;
+          }
+        }
+      }
+    }
+    out.push(result);
+    post({ type: 'align-progress', done: li + 1, total: lines.length });
+  }
+  post({ type: 'aligned', lines: out });
+}
+
 self.addEventListener('message', async (e) => {
-  if (!e.data || e.data.type !== 'run') return;
-  try { await run(e.data); }
-  catch (err) { post({ type: 'error', message: (err && err.message) || String(err) }); }
+  if (!e.data) return;
+  try {
+    if (e.data.type === 'run') await run(e.data);
+    else if (e.data.type === 'align') await alignLines(e.data);
+  } catch (err) { post({ type: 'error', message: (err && err.message) || String(err) }); }
 });

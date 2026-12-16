@@ -637,7 +637,7 @@
         for (var q2 = k2; q2 < b2; q2++) times[q2] = { start: from2 + stp * (q2 - k2), end: from2 + stp * (q2 - k2 + 1) };
         k2 = b2 - 1;
       }
-      L.wordTimes = ws.map(function (x, i2) { return { text: x.text, start: times[i2].start, end: Math.max(times[i2].start + 0.05, times[i2].end) }; });
+      L.wordTimes = ws.map(function (x, i2) { return { text: x.text, start: times[i2].start, end: Math.max(times[i2].start + 0.05, times[i2].end), heard: !!x.t }; });
     });
     lines.forEach(function (L) { delete L.firstHit; });
     return { lines: lines, score: (2 * found) / (n + m), found: found, total: m, heard: n, offsetToSynced: lines.offsetToSynced, _T: T, _R: R, _path: path };

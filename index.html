@@ -482,6 +482,7 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
       <div class="sub" id="lyricBar" hidden>
         <span class="hint"><span id="lyricHint"></span> <button type="button" class="link-btn" id="dropGuessed" hidden></button></span>
         <button class="btn primary" type="button" id="fixWords" title="Replace every transcribed word that differs from the lyrics, keeping your timings and line breaks"></button>
+        <button class="btn" type="button" id="alignVocals" hidden title="Time every word of the real lyrics on the isolated vocals"></button>
         <div class="group" role="group" aria-label="Line source">
           <span class="cap">Lines from</span>
           <button type="button" id="srcLyrics" aria-pressed="true">Lyrics</button>
@@ -1175,7 +1176,7 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
         for (var q2 = k2; q2 < b2; q2++) times[q2] = { start: from2 + stp * (q2 - k2), end: from2 + stp * (q2 - k2 + 1) };
         k2 = b2 - 1;
       }
-      L.wordTimes = ws.map(function (x, i2) { return { text: x.text, start: times[i2].start, end: Math.max(times[i2].start + 0.05, times[i2].end) }; });
+      L.wordTimes = ws.map(function (x, i2) { return { text: x.text, start: times[i2].start, end: Math.max(times[i2].start + 0.05, times[i2].end), heard: !!x.t }; });
     });
     lines.forEach(function (L) { delete L.firstHit; });
     return { lines: lines, score: (2 * found) / (n + m), found: found, total: m, heard: n, offsetToSynced: lines.offsetToSynced, _T: T, _R: R, _path: path };
@@ -1321,14 +1322,45 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
   function fitOf(a) { return a.found / Math.max(1, Math.min(a.heard || a.total, a.total)); }
   function lyricLinesOf(doc) {
     var A = aligned(doc), te = doc.match.timeEdits || {};
-    return A.lines.map(function (L, li) {
+    // Lines the ELYSY / LRCGen pipeline lined up on the isolated vocals take those word times,
+    // as long as they stay in order with the lines before them.
+    var F = doc.match.forced && doc.match.forced.key === lyricsKey(doc.match.lyrics) ? doc.match.forced.lines : null, prevStart = -1, prevLast = -1;
+    return fitBetween(A.lines.map(function (L0, li) {
+      var L = L0, fw = F && F[li];
+      if (fw && fw.length && fw[0].start >= prevStart - 0.05) {
+        L = Object.assign({}, L0, { start: fw[0].start, end: fw[fw.length - 1].end, wordTimes: fw, source: 'aligned', conf: 1 });
+      }
       var moved = te[li] !== undefined, base = moved ? te[li] : L.start, gone = !!(doc.match.removed && doc.match.removed[li]);
+      // A line next to vocal-aligned lines that kept its earlier time mustn't start inside the line before.
+      if (F && !moved && !gone && L.source !== 'aligned' && prevLast >= 0 && base < prevLast + 0.05) base = prevLast + 0.05;
       var len = L.end != null && L.end > L.start ? L.end - L.start : 0, shift = base - L.start;
+      if (!gone) {
+        prevStart = base;
+        var wt = L.wordTimes || [];
+        prevLast = wt.length ? Math.max(base, wt[wt.length - 1].start + shift) : base;
+      }
       var words = S.polishWords((L.wordTimes || []).map(function (w) { return { text: w.text, start: Math.max(base, w.start + shift) + doc.offset }; }), rules);
       if (!words.length) words = S.polishWords([{ text: L.text, start: base + doc.offset }], rules);
       return { end: base + len + doc.offset, start: base + doc.offset, words: words, text: words.map(function (w) { return w.text; }).join(' '), first: li, tokens: [], lyric: true, li: li, conf: L.conf,
         estimated: L.source === 'guess', source: L.source, shift: base - L.start, wordTimes: L.wordTimes || [], moved: moved, empty: gone };
+    }), !!F);
+  }
+  // A line the aligner couldn't place keeps word gaps from its old timing; when the next line was lined up
+  // on the vocals and starts sooner, squeeze this line's words in before it instead of overlapping it.
+  function fitBetween(rows, on) {
+    if (!on) return rows;
+    rows.forEach(function (r, i) {
+      if (r.empty || r.source === 'aligned' || r.moved || r.words.length < 2) return;
+      var nx = null;
+      for (var j = i + 1; j < rows.length; j++) if (!rows[j].empty) { nx = rows[j]; break; }
+      if (!nx) return;
+      var stop = nx.start - 0.05, w = r.words, a = r.start, last = w[w.length - 1].start;
+      if (last <= stop || stop <= a) return;
+      var k = (stop - a) / (last - a);
+      w.forEach(function (x) { x.start = a + (x.start - a) * k; });
+      r.end = Math.min(r.end, nx.start);
     });
+    return rows;
   }
   function applyMatch(doc, label, lyrics, resultId, times) {
     commit(function (s, d) { d.match = { id: ++matchUid, label: label, lyrics: lyrics, times: times || null, timeEdits: {}, on: true, resultId: resultId || null }; }, doc);
@@ -1645,8 +1677,11 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
       $('fixWords').textContent = nfix ? 'Fix ' + plural(nfix, 'misheard word', 'misheard words') : 'Words match the lyrics';
       $('dropGuessed').hidden = !guessed;
       $('dropGuessed').textContent = 'Remove ' + plural(guessed, 'guessed line', 'guessed lines');
+      var vocalTimed = al.filter(function (l) { return l.source === 'aligned'; }).length;
+      $('alignVocals').hidden = !(doc.engine && doc._vocals && lyricOn);
+      $('alignVocals').textContent = vocalTimed ? 'Line up again with the vocals' : 'Line up with the vocals (' + doc.engine.name.replace(' pipeline', '') + ')';
       $('lyricHint').textContent = lyricOn
-        ? 'Lines from “' + doc.match.label + '”, timed from your recording' + (lrcTimed ? ' (' + plural(lrcTimed, 'line', 'lines') + ' Whisper couldn’t hear use LRCLIB’s timing)' : '') + '. ' + (flagged ? plural(flagged, 'line needs', 'lines need') + ' a check. ' : 'Every line has a time. ') + 'Click a time to change it.'
+        ? 'Lines from “' + doc.match.label + '”' + (vocalTimed ? ', ' + plural(vocalTimed, 'line', 'lines') + ' timed word by word on the isolated vocals' + (doc.engine ? ' (' + doc.engine.name + ')' : '') : ', timed from your recording') + (lrcTimed ? '; ' + plural(lrcTimed, 'line uses', 'lines use') + ' LRCLIB’s timing' : '') + '. ' + (flagged ? plural(flagged, 'line needs', 'lines need') + ' a check. ' : 'Every line has a time. ') + 'Click a time to change it.'
         : 'Showing the transcription as heard. Switch back to use the real lyrics.';
     }
     var wordOnly = document.querySelectorAll('#rules .word-only');
@@ -1919,6 +1954,22 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
     clickMode = 'split'; view = 'lines'; render();
     toast('Fixed ' + plural(n, 'word', 'words') + ' to match the lyrics · Ctrl+Z to undo');
   });
+  $('alignVocals').addEventListener('click', function () {
+    var doc = cur(); if (!doc || !doc.engine || !doc.match) return;
+    if (job) { toast('Already working on a song. Wait for it to finish.', true); return; }
+    job = { title: doc.name.replace(/\.srt$/i, ''), steps: ['Line up'], step: 0, pct: 0, detail: 'Lining up the real lyrics with the vocals', live: '' };
+    jobUI();
+    var mine = job;
+    forceAlign(doc, { onProgress: function (p) { if (job === mine && p.total) jobUI({ pct: p.done / p.total, detail: 'Lining up every lyric word on the vocals · line ' + p.done + ' of ' + p.total }); } })
+      .then(function (n) {
+        if (job !== mine) return;
+        endJob(); render();
+        toast(n ? plural(n, 'line', 'lines') + ' timed word by word on the vocals · Ctrl+Z to undo' : 'No lines could be found in the vocals');
+      }).catch(function (err) {
+        if (job !== mine) return;
+        endJob(); toast(err && err.message ? err.message : 'Lining up failed', true);
+      });
+  });
   $('dropGuessed').addEventListener('click', function () {
     var doc = cur(); if (!doc || !doc.match) return;
     var ids = linesOf(doc).filter(function (l) { return l.estimated && !l.empty; }).map(function (l) { return l.li; });
@@ -1950,15 +2001,23 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
 
   /* ---------- Whisper models ---------- */
   var hw = { gpu: false, f16: false, checked: false };
+  var SEP_MB = { elysy: 166, lrcgen: 67 }, ALIGN_MB = 189;   // download sizes, MB (used by modelNote at startup)
   var MODELS = [
     { key: 'tiny', name: 'Tiny', blurb: 'fastest, rough on singing', repo: 'whisper-tiny', en: true, mb: { cpu: 41, gpu16: 62, gpu: 120 } },
     { key: 'base', name: 'Base', blurb: 'fast, decent', repo: 'whisper-base', en: true, mb: { cpu: 77, gpu16: 110, gpu: 206 } },
     { key: 'small', name: 'Small', blurb: 'good balance', repo: 'whisper-small', en: true, mb: { cpu: 249, gpu16: 322, gpu: 586 } },
     { key: 'medium', name: 'Medium', blurb: 'accurate, slow', repo: 'whisper-medium', en: true, gpuOnly: true, mb: { gpu16: 517, gpu: 680 } },
-    { key: 'turbo', name: 'Large v3 Turbo', blurb: 'best for singing', repo: 'whisper-large-v3-turbo', en: false, gpuOnly: true, mb: { gpu16: 564, gpu: 760 } }
+    { key: 'turbo', name: 'Large v3 Turbo', blurb: 'best for singing', repo: 'whisper-large-v3-turbo', en: false, gpuOnly: true, mb: { gpu16: 564, gpu: 760 } },
+    // Vocals first, like ELYSY and LRCGen: isolate the singing, let Whisper listen to it, then line up the
+    // real lyrics word by word with wav2vec2 (WhisperX's method). Everything runs in the browser.
+    { key: 'elysy', name: 'ELYSY pipeline', short: 'ELYSY · Demucs vocals', engine: 'elysy', sep: 'Demucs v4',
+      blurb: 'ELYSY’s method: Demucs v4 isolates the vocals, Whisper listens to them, then every word of the real lyrics is lined up on the vocals' },
+    { key: 'lrcgen', name: 'LRCGen pipeline', short: 'LRCGen · UVR vocals', engine: 'lrcgen', sep: 'UVR MDX-Net',
+      blurb: 'LRCGen’s method: UVR MDX-Net isolates the vocals, Whisper listens to them, then every word of the real lyrics is lined up on the vocals' }
   ];
+  function modelByKey(key) { return MODELS.filter(function (x) { return x.key === key; })[0] || null; }
   function modelPlan(key, lang) {
-    var m = MODELS.filter(function (x) { return x.key === key; })[0] || MODELS[1];
+    var m = MODELS.filter(function (x) { return x.key === key && !x.engine; })[0] || MODELS[1];
     if (m.gpuOnly && !hw.gpu) m = MODELS[1];
     var big = m.gpuOnly, id = 'onnx-community/' + m.repo + (lang === 'en' && m.en ? '.en' : '') + '_timestamped';
     var device = hw.gpu ? 'webgpu' : 'wasm', dtype, mb;
@@ -1970,22 +2029,32 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
   function renderModels() {
     var best = hw.f16 ? 'turbo' : hw.gpu ? 'small' : 'base';
     var sel = $('model'), want = load('model', best);
-    sel.innerHTML = MODELS.filter(function (m) { return hw.gpu || !m.gpuOnly; }).map(function (m) {
+    sel.innerHTML = '<optgroup label="Whisper only">' + MODELS.filter(function (m) { return !m.engine && (hw.gpu || !m.gpuOnly); }).map(function (m) {
       var p = modelPlan(m.key, $('lang').value);
       return '<option value="' + m.key + '">' + esc(m.name) + ' · ' + (p.mb >= 1000 ? (p.mb / 1000).toFixed(1) + ' GB' : p.mb + ' MB') + '</option>';
-    }).join('');
+    }).join('') + '</optgroup><optgroup label="Vocals first, then every word lined up">' +
+      MODELS.filter(function (m) { return m.engine; }).map(function (m) { return '<option value="' + m.key + '">' + esc(m.short) + '</option>'; }).join('') + '</optgroup>';
     sel.value = want; if (sel.selectedIndex < 0) sel.value = best;
     modelNote();
   }
   function modelNote() {
     var m = MODELS.filter(function (x) { return x.key === $('model').value; })[0];
     var what = m ? m.name + ': ' + m.blurb + '. ' : '';
+    if (m && m.engine) {
+      var wp = modelPlan(bestWhisperKey(), $('lang').value), mb = SEP_MB[m.engine] + ALIGN_MB + wp.mb;
+      $('modelNote').textContent = m.blurb + '. Uses Whisper ' + wp.model.name + '. Downloads about ' + (mb >= 1000 ? (mb / 1000).toFixed(1) + ' GB' : mb + ' MB') + ' once, then it’s saved in this browser. '
+        + (!hw.checked ? '' : hw.gpu ? 'Runs on your graphics card.' : 'No WebGPU here, so it runs on the processor and takes several minutes per song.')
+        + ($('lang').value !== 'en' ? ' Word-by-word lining up is for English songs.' : '');
+      return;
+    }
     $('modelNote').textContent = !hw.checked ? 'Checking your graphics card…'
       : hw.gpu ? what + 'Runs on your graphics card (WebGPU). Downloads once, then it’s cached.'
       : what + 'No WebGPU here, so it runs on the processor: expect a few minutes per song. Chrome or Edge with a graphics card is much faster.';
   }
   $('lang').value = load('lang', 'en');
-  $('model').addEventListener('change', function () { save('model', $('model').value); modelNote(); });
+  $('model').addEventListener('change', function () {
+    save('model', $('model').value); modelNote();
+  });
   $('lang').addEventListener('change', function () { save('lang', $('lang').value); renderModels(); });
   var hwReady = (navigator.gpu ? Promise.race([navigator.gpu.requestAdapter().then(function (a) {
     return a ? { gpu: true, f16: a.features.has('shader-f16') } : { gpu: false, f16: false };
@@ -2089,10 +2158,258 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
     });
   }
 
+  /* ---------- ELYSY / LRCGen pipelines — all in the browser ----------
+   * 1. isolate the vocals (Demucs v4 for ELYSY, UVR MDX-Net for LRCGen) in separator-worker.js
+   * 2. Whisper listens to the vocals only
+   * 3. the real lyrics are found and matched (LRCLIB or pasted)
+   * 4. wav2vec2 forced alignment places every lyric word on the vocals (WhisperX's method)
+   */
+  function bestWhisperKey() { return hw.f16 ? 'turbo' : hw.gpu ? 'small' : 'base'; }
+
+  // Stereo 44.1 kHz for the separators.
+  function decodeStereo(buf) {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !window.OfflineAudioContext) return Promise.reject(new Error('This browser can’t decode audio.'));
+    var ctx = new AC();
+    return new Promise(function (res, rej) { ctx.decodeAudioData(buf, res, rej); })
+      .then(function (ab) {
+        try { ctx.close(); } catch (e) { }
+        var off = new OfflineAudioContext(2, Math.max(1, Math.ceil(ab.duration * 44100)), 44100);
+        var src = off.createBufferSource(); src.buffer = ab; src.connect(off.destination); src.start();
+        return off.startRendering();
+      }, function () { try { ctx.close(); } catch (e) { } throw new Error('That file couldn’t be played as audio. Try MP3, M4A or WAV.'); })
+      .then(function (rb) { return { left: rb.getChannelData(0).slice(), right: rb.getChannelData(rb.numberOfChannels > 1 ? 1 : 0).slice(), duration: rb.duration }; });
+  }
+  // Mono 44.1 kHz vocals → 16 kHz for Whisper and the aligner.
+  function to16k(mono44) {
+    var off = new OfflineAudioContext(1, Math.max(1, Math.ceil(mono44.length / 44100 * 16000)), 16000);
+    var b = off.createBuffer(1, mono44.length, 44100); b.copyToChannel(mono44, 0);
+    var src = off.createBufferSource(); src.buffer = b; src.connect(off.destination); src.start();
+    return off.startRendering().then(function (rb) { return rb.getChannelData(0).slice(); });
+  }
+
+  var sepWorker = null;
+  function isolateVocals(engine, left, right, onMsg) {
+    return new Promise(function (resolve, reject) {
+      if (!sepWorker) {
+        try { sepWorker = new Worker('separator-worker.js', { type: 'module' }); }
+        catch (e) { reject(new Error('This browser can’t run the vocal model. Open the site in Chrome, Edge or Firefox.')); return; }
+      }
+      sepWorker.onmessage = function (e) {
+        var m = e.data || {};
+        if (m.type === 'done') resolve(m);
+        else if (m.type === 'error') reject(new Error(m.message));
+        else onMsg(m);
+      };
+      sepWorker.onerror = function (e) { reject(new Error(e.message || 'The vocal model stopped unexpectedly.')); };
+      sepWorker.postMessage({ type: 'run', engine: engine, left: left, right: right, preferGpu: hw.gpu }, [left.buffer, right.buffer]);
+    });
+  }
+
+  function alignInWorker(vocals16, lines, onProgress) {
+    return new Promise(function (resolve, reject) {
+      if (!worker) {
+        try { worker = new Worker('whisper-worker.js', { type: 'module' }); }
+        catch (e) { reject(new Error('This browser can’t run the word aligner.')); return; }
+      }
+      worker.onmessage = function (e) {
+        var m = e.data || {};
+        if (m.type === 'aligned') resolve(m.lines);
+        else if (m.type === 'error') reject(new Error(m.message));
+        else if (m.type === 'download') onProgress({ download: m });
+        else if (m.type === 'align-progress') onProgress({ done: m.done, total: m.total });
+      };
+      worker.onerror = function (e) { reject(new Error(e.message || 'The word aligner stopped unexpectedly.')); };
+      worker.postMessage({ type: 'align', audio: vocals16, lines: lines, gpu: hw.f16 });
+    });
+  }
+
+  function lyricsKey(lyrics) {
+    var s = lyrics.join('\n'), h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+    return lyrics.length + ':' + h;
+  }
+
+  // The doc made from a list of heard words (shared by every pipeline).
+  function docFromWords(title, words) {
+    var stem = title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Song', name = stem + '.srt', n2 = 2;
+    while (docs.some(function (d) { return d.name === name; })) name = stem + ' (' + (n2++) + ').srt';
+    var doc = makeDoc(name, S.wordsToSrt(words));
+    if (!doc) throw new Error('No singing or speech was heard in that audio.');
+    docs = docs.filter(function (d) { return !d.sample; });
+    docs.push(doc); active = docs.length - 1; view = 'lines';
+    return doc;
+  }
+
+  /**
+   * Forced alignment of the real lyric lines on the isolated vocals. Each line is searched for in a
+   * window from just before its current time to just after the next line starts.
+   */
+  function forceAlign(doc, opts) {
+    opts = opts || {};
+    if (!doc.engine || !doc.match) return Promise.resolve(0);
+    if (!doc._vocals) return Promise.reject(new Error('Add the song again to line it up: the isolated vocals aren’t kept after a reload.'));
+    if (doc.engine.language && doc.engine.language !== 'en') return Promise.resolve(0);   // the word aligner is English-only
+    var A = aligned(doc), te = doc.match.timeEdits || {}, removed = doc.match.removed || {};
+    var bases = A.lines.map(function (L, li) { return te[li] !== undefined ? te[li] : L.start; });
+    var lines = A.lines.map(function (L, li) {
+      if (removed[li]) return { text: '', start: 0, end: 0 };
+      var nx = null;
+      for (var k = li + 1; k < A.lines.length; k++) if (!removed[k]) { nx = bases[k]; break; }
+      var s = Math.max(0, bases[li] - 0.6), e = nx != null && nx > bases[li] ? nx + 0.4 : bases[li] + 0.6 * Math.max(1, L.words) + 2;
+      return { text: doc.match.lyrics[li], start: s, end: Math.max(e, s + 1) };
+    });
+    var onProgress = opts.onProgress || function () { };
+    function accept(res, into) {
+      (res || []).forEach(function (ws, li) {
+        if (!ws || !ws.length) return;
+        var scored = ws.filter(function (w) { return typeof w.score === 'number'; });
+        var avg = scored.length ? scored.reduce(function (a, w) { return a + w.score; }, 0) / scored.length : 1;
+        if (avg < 0.15) return;                                 // the aligner couldn't find this line in the vocals
+        into[li] = ws.map(function (w) { return { text: w.text, start: w.start, end: w.end }; });
+      });
+      return into;
+    }
+    // Keep the longest run of aligned lines that stay in order: each line must start after the
+    // previous kept line's last word starts. A line that breaks the order was put on the wrong
+    // sound (short lines like "Ever" can latch onto a similar word nearby), so it's dropped
+    // instead of dragging its neighbours along.
+    function inOrder(forced) {
+      var order = Object.keys(forced).map(Number).sort(function (x, y) { return x - y; });
+      var n = order.length, best = [], prev = [];
+      for (var j = 0; j < n; j++) {
+        best[j] = 1; prev[j] = -1;
+        var B = forced[order[j]];
+        for (var i = 0; i < j; i++) {
+          var A = forced[order[i]];
+          if (B[0].start >= A[A.length - 1].start - 0.05 && best[i] + 1 > best[j]) { best[j] = best[i] + 1; prev[j] = i; }
+        }
+      }
+      var end = -1;
+      for (var k = 0; k < n; k++) if (end < 0 || best[k] >= best[end]) end = k;
+      var kept = {};
+      for (var q = end; q >= 0; q = prev[q]) kept[order[q]] = forced[order[q]];
+      return kept;
+    }
+    var duration = doc._vocals.length / 16000;
+    return alignInWorker(doc._vocals, lines, onProgress).then(function (res) {
+      var forced = accept(res, {});
+      // A line Whisper clearly heard on the vocals is a strong anchor: if the aligner put it more than a
+      // second away, it latched onto the wrong spot. Look again around where Whisper heard it.
+      // Compare word by word, not just the first word: Whisper often stretches a line's first word back
+      // over the pause before it, so the median difference of the heard words is the fair test.
+      A.lines.forEach(function (L, li) {
+        var fw = forced[li], wt = L.wordTimes || [];
+        if (!fw || L.source !== 'heard' || te[li] !== undefined || fw.length !== wt.length) return;
+        var d = [];
+        wt.forEach(function (w, i) { if (w.heard) d.push(fw[i].start - w.start); });
+        if (d.length < 2) return;
+        d.sort(function (x, y) { return x - y; });
+        if (Math.abs(d[Math.floor(d.length / 2)]) > 1) delete forced[li];
+      });
+      forced = inOrder(forced);
+      // Second look: lines that were dropped or not found get re-aligned in the gap between
+      // their kept neighbours, where there's nothing else for them to latch onto.
+      var retry = lines.map(function (ln, li) {
+        if (forced[li] || !ln.text) return { text: '', start: 0, end: 0 };
+        var p = -1, nx = -1;
+        for (var k = li - 1; k >= 0; k--) if (forced[k]) { p = k; break; }
+        for (k = li + 1; k < lines.length; k++) if (forced[k]) { nx = k; break; }
+        var s = p >= 0 ? forced[p][forced[p].length - 1].end : Math.max(0, ln.start);
+        var e = nx >= 0 ? forced[nx][0].start : Math.min(duration, ln.end + 2);
+        var H = A.lines[li], hw = (H.wordTimes || []).filter(function (w) { return w.heard; });
+        if (H.source === 'heard' && hw.length >= 2 && te[li] === undefined) {      // narrow to where Whisper heard it
+          s = Math.max(s, hw[0].start - 0.8); e = Math.min(e, hw[hw.length - 1].end + 0.8);
+        }
+        return e - s >= 0.3 ? { text: ln.text, start: s, end: e } : { text: '', start: 0, end: 0 };
+      });
+      if (!retry.some(function (r) { return r.text; })) return forced;
+      return alignInWorker(doc._vocals, retry, onProgress).then(function (res2) {
+        return inOrder(accept(res2, Object.assign({}, forced)));
+      });
+    }).then(function (forced) {
+      var n = Object.keys(forced).length;
+      // Final tidy: no word may run past the start of the next aligned line.
+      var order = Object.keys(forced).map(Number).sort(function (x, y) { return x - y; });
+      order.forEach(function (li, idx) {
+        if (idx + 1 >= order.length) return;
+        var nextStart = forced[order[idx + 1]][0].start, ws = forced[li], cap = nextStart - 0.03;
+        for (var w = ws.length - 1; w >= 0; w--) {
+          if (ws[w].start > cap) ws[w].start = cap;
+          if (ws[w].end > nextStart) ws[w].end = nextStart;
+          cap = ws[w].start - 0.02;
+        }
+      });
+      commit(function (s, d) { d.match = Object.assign({}, d.match, { forced: { key: lyricsKey(d.match.lyrics), lines: forced } }); }, doc);
+      return n;
+    });
+  }
+
+  function transcribeWithEngine(buf, meta, title, lang, m) {
+    var steps = [meta.fromYt ? 'Get audio' : 'Read audio', 'Isolate vocals', 'Listen', 'Find lyrics', 'Line up'];
+    job = { title: title, steps: steps, step: meta.fromYt ? 1 : 0, pct: null, detail: 'Reading the audio', live: '' };
+    jobUI();
+    var mine = job, live = function () { return job === mine; }, vocals16 = null, plan = null, duration = 0;
+    Promise.all([decodeStereo(buf), hwReady]).then(function (r) {
+      if (!live()) throw new Error('cancelled');
+      duration = r[0].duration;
+      if (duration < 2) throw new Error('That audio is too short to transcribe.');
+      jobUI({ step: 1, pct: null, detail: 'Loading the ' + m.sep + ' vocal model' });
+      var started = 0;
+      return isolateVocals(m.engine, r[0].left, r[0].right, function (msg) {
+        if (msg.type === 'download' && msg.total) jobUI({ pct: msg.loaded / msg.total, detail: 'Downloading the ' + m.sep + ' vocal model · ' + fmtMB(msg.loaded) + ' of ' + fmtMB(msg.total) + ' (only the first time)' });
+        else if (msg.type === 'status' && msg.stage === 'model') jobUI({ pct: null, detail: 'Starting the ' + m.sep + ' vocal model' });
+        else if (msg.type === 'status' && msg.stage === 'separate') { started = performance.now(); jobUI({ pct: 0, detail: 'Isolating the vocals with ' + m.sep + (msg.device === 'webgpu' ? ' on your graphics card' : ' on your processor (this takes a while)') }); }
+        else if (msg.type === 'progress') {
+          var done = msg.done / msg.total, el = (performance.now() - started) / 1000, left = done > 0.05 ? Math.max(0, el / done - el) : null;
+          jobUI({ pct: done, detail: 'Isolating the vocals · ' + Math.round(done * 100) + '%' + (left != null ? ' · about ' + (left < 60 ? Math.ceil(left) + ' s' : Math.ceil(left / 60) + ' min') + ' left' : '') });
+        }
+      });
+    }).then(function (res) {
+      if (!live()) throw new Error('cancelled');
+      return to16k(res.vocals);
+    }).then(function (v16) {
+      if (!live()) throw new Error('cancelled');
+      vocals16 = v16;
+      plan = modelPlan(bestWhisperKey(), lang);
+      jobUI({ step: 2, pct: null, detail: 'Loading Whisper ' + plan.model.name + ' to listen to the vocals' });
+      return runWhisper(new Float32Array(v16), plan, lang);
+    }).then(function (words) {
+      if (!live()) return;
+      if (!words.length) throw new Error('No singing was heard in the isolated vocals.');
+      var doc = docFromWords(title, words);
+      doc.whisper = m.name + ' + Whisper ' + plan.model.name; doc.audioLen = duration;
+      doc.engine = { key: m.engine, name: m.name, language: lang === 'auto' ? null : lang };
+      doc._vocals = vocals16;
+      var query = meta.artist && meta.track ? meta.artist + ' ' + meta.track : title;
+      $('lyrQuery').value = query; lastPrefill = query;
+      jobUI({ step: 3, pct: null, detail: 'Looking up the lyrics for “' + query + '”', live: '' });
+      render();
+      return searchLyrics({ quiet: true }).then(function () {
+        if (!doc.match || !live()) return null;
+        if (lang !== 'en') { toast('Word-by-word lining up works for English songs; this one keeps Whisper’s timing.'); return 0; }
+        jobUI({ step: 4, pct: 0, detail: 'Lining up every lyric word on the vocals' });
+        return forceAlign(doc, { onProgress: function (p) {
+          if (p.download && p.download.total) jobUI({ pct: p.download.loaded / p.download.total, detail: 'Downloading the word aligner · ' + fmtMB(p.download.loaded) + ' of ' + fmtMB(p.download.total) + ' (only the first time)' });
+          else if (p.total) jobUI({ pct: p.done / p.total, detail: 'Lining up every lyric word on the vocals · line ' + p.done + ' of ' + p.total });
+        } });
+      }).then(function (n) {
+        endJob(); render();
+        toast(doc.match ? (n ? 'Done: ' + plural(n, 'line', 'lines') + ' timed word by word on the vocals' : 'Done: lyrics matched') : 'Done: ' + plural(words.length, 'word', 'words') + ' heard');
+      });
+    }).catch(function (err) {
+      if (!live() || (err && err.message === 'cancelled')) return;
+      endJob();
+      toast(err && err.message ? err.message : m.name + ' failed', true);
+    });
+  }
+
   function transcribe(buf, meta) {
     if (job) { toast('Already working on a song. Cancel it first to start another.', true); return; }
     var title = meta.track ? meta.track : cleanSongTitle(meta.title || meta.file || 'Song');
     var lang = $('lang').value, plan;
+    var eng = modelByKey($('model').value);
+    if (eng && eng.engine) { transcribeWithEngine(buf, meta, title, lang, eng); return; }
     job = { title: title, steps: meta.fromYt ? STEPS.yt : STEPS.file, step: meta.fromYt ? 1 : 0, pct: null, detail: meta.fromYt ? 'Got the audio' : 'Reading the audio', live: '' };
     jobUI();
     var audio;
@@ -2140,7 +2457,7 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
 
   /* ---------- YouTube helper ---------- */
   // Opened from the helper itself (http://127.0.0.1:47823)? Then it's the same address and nothing can block it.
-  var ON_HELPER = location.port === '47823' && /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+  var ON_HELPER = !!document.querySelector('meta[name="wlf-helper"]') || (location.port === '47823' && /^(127\.0\.0\.1|localhost)$/.test(location.hostname));
   var HELPER = ON_HELPER ? location.origin : 'http://127.0.0.1:47823';
   var helperOk = null;
   function checkHelper() {
@@ -2184,7 +2501,7 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
       fetch(HELPER + '/audio?url=' + encodeURIComponent(url), { signal: abort.signal }).then(function (r) {
         if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || 'The helper couldn’t get that video (' + r.status + ').'); });
         var dec = function (h) { try { return decodeURIComponent(r.headers.get(h) || ''); } catch (e2) { return ''; } };
-        var meta = { fromYt: true, title: dec('X-Title'), track: dec('X-Track'), artist: dec('X-Artist') };
+        var meta = { fromYt: true, title: dec('X-Title'), track: dec('X-Track'), artist: dec('X-Artist'), ext: /webm/.test(r.headers.get('Content-Type') || '') ? 'webm' : 'm4a' };
         var total = +r.headers.get('Content-Length') || 0, got = 0, chunks = [];
         jobUI({ title: meta.track || cleanSongTitle(meta.title) || 'YouTube audio' });
         var reader = r.body && r.body.getReader ? r.body.getReader() : null;
@@ -2254,7 +2571,7 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
         docs: real.map(function (d) {
           var kinds = {};
           Object.keys(d.byKind).forEach(function (k) { kinds[k] = { o: d.byKind[k].overrides, e: d.byKind[k].edits }; });
-          return { name: d.name, raw: d.raw, offset: d.offset, kinds: kinds, match: d.match, audioLen: d.audioLen || null };
+          return { name: d.name, raw: d.raw, offset: d.offset, kinds: kinds, match: d.match, audioLen: d.audioLen || null, engine: d.engine || null };
         })
       };
       try { localStorage.setItem(KEY + '.session', JSON.stringify(data)); }
@@ -2268,6 +2585,7 @@ kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-b
       var d = makeDoc(sd.name, sd.raw); if (!d) return;
       d.offset = +sd.offset || 0;
       d.audioLen = +sd.audioLen || null;
+      d.engine = sd.engine && sd.engine.key ? sd.engine : null;
       d.match = sd.match || null;
       if (d.match) d.match.id = ++matchUid;
       Object.keys(sd.kinds || {}).forEach(function (k) {

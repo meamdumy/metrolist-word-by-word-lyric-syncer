@@ -28,13 +28,17 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
-VERSION = "2.2.1"
-HOST, PORT = "127.0.0.1", 47823
+VERSION = "2.3.0"
+HOST, PORT = "127.0.0.1", int(os.environ.get("WLF_PORT", "47823"))
 # The converter page itself, fetched from the public site and served from this helper's address.
 SITE = os.environ.get("SRT_SITE", "https://meamdumy.github.io/metrolist-word-by-word-lyric-syncer/")
 PAGE_FILES = {"/": ("index.html", "text/html; charset=utf-8"),
               "/index.html": ("index.html", "text/html; charset=utf-8"),
               "/whisper-worker.js": ("whisper-worker.js", "text/javascript; charset=utf-8"),
+              # ELYSY / LRCGen vocal separation (a module worker and the two modules it imports)
+              "/separator-worker.js": ("separator-worker.js", "text/javascript; charset=utf-8"),
+              "/stft.js": ("stft.js", "text/javascript; charset=utf-8"),
+              "/onnx-patch.js": ("onnx-patch.js", "text/javascript; charset=utf-8"),
               "/helper/youtube_audio_helper.py": ("helper/youtube_audio_helper.py", "text/x-python; charset=utf-8")}
 _site_cache = {}
 MAX_SECONDS = 30 * 60
@@ -142,6 +146,8 @@ class Handler(BaseHTTPRequestHandler):
             name, ctype = PAGE_FILES[path.path]
             try:
                 body = site_file(name)
+                if name == "index.html":   # tell the page it's being served by this helper
+                    body = body.replace(b"<head>", b'<head>\n<meta name="wlf-helper" content="' + VERSION.encode() + b'">', 1)
             except Exception as err:  # noqa: BLE001
                 msg = f"Couldn't load the converter from {SITE} ({err}). Check your internet connection."
                 body, ctype = msg.encode(), "text/plain; charset=utf-8"
@@ -195,9 +201,16 @@ class Handler(BaseHTTPRequestHandler):
             shutil.rmtree(folder, ignore_errors=True)
 
 
+class Server(ThreadingHTTPServer):
+    # On Windows, address reuse lets a second helper silently share the port with the first,
+    # and the old one keeps answering. Refuse instead, so "Port is busy" shows up.
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+
+
 def main():
     try:
-        server = ThreadingHTTPServer((HOST, PORT), Handler)
+        server = Server((HOST, PORT), Handler)
     except OSError:
         print(f"Port {PORT} is busy. Is the helper already running?")
         sys.exit(1)

@@ -35,6 +35,23 @@ The site also opens `.lrc` files, word-timed or not, so you can load a lyric fil
 - **Whisper + LRCLIB together.** Whisper struggles to hear vocals over loud music. When the lyrics on [LRCLIB](https://lrclib.net) are time-synced, lines Whisper couldn't hear take LRCLIB's timing, shifted to match your recording using the lines Whisper did hear. Every line gets a time.
 - **.srt downloads:** one subtitle per line, or word by word (the real lyric words, each with its sung time).
 
+## ELYSY and LRCGen pipelines
+
+Two choices in the *Model* list follow the methods of two open-source lyric syncers, and run entirely in your browser (nothing to install, nothing uploaded):
+
+| Choice | Vocal isolation | Then | Based on |
+|---|---|---|---|
+| ELYSY · Demucs vocals | Demucs v4 (`htdemucs_ft` vocals, [StemSplitio ONNX export](https://huggingface.co/StemSplitio/htdemucs-ft-vocals-onnx), MIT) | Whisper + wav2vec2 word alignment | [ELYSY](https://github.com/gabrielxcom/elysy) |
+| LRCGen · UVR vocals | UVR MDX-Net `Inst_HQ_3` ([ONNX](https://huggingface.co/LeeAeron/uvr_mdx-net), MIT) | Whisper + wav2vec2 word alignment | [LRCGen](https://github.com/final-wav/LRCGen) |
+
+How it works:
+
+1. **Isolate the vocals** so Whisper hears the singing instead of the guitars. Demucs runs as-is (its 64-bit-float inverse STFT is converted to 32-bit when the model loads, since onnxruntime-web can't run 64-bit floats). UVR MDX-Net needs its STFT done outside the model; `src/stft.js` matches `torch.stft` / `torch.istft` to float precision, and the result matches [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) at 0.9999 correlation.
+2. **Whisper listens to the vocals** and the real lyrics are found on LRCLIB (or pasted).
+3. **Every lyric word is lined up on the vocals** with wav2vec2 forced alignment, following [WhisperX](https://github.com/m-bain/whisperX)'s algorithm and model ([`wav2vec2-base-960h`](https://huggingface.co/Xenova/wav2vec2-base-960h)). On a test clip, word start times land within 50 ms of WhisperX's for 42 of 49 words. Word alignment is English-only for now.
+
+These rebuild the two tools' methods from open models; they don't contain ELYSY's or LRCGen's own code. Downloads (once, then saved in the browser): Demucs 166 MB or UVR 67 MB, the word aligner 189 MB, plus the Whisper model. A graphics card (WebGPU) makes them much faster.
+
 ## YouTube helper (one time setup)
 
 1. Install [Python](https://www.python.org/downloads/), then yt-dlp:
@@ -67,6 +84,6 @@ Only download audio you have the right to use.
 ## Development
 
 ```
-node build.js   # writes index.html and whisper-worker.js from src/
+node build.js   # writes index.html and the worker files (whisper, separator, stft, onnx-patch) from src/
 node test.js    # runs the converter tests
 ```
