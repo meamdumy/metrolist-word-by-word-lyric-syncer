@@ -55,11 +55,14 @@ function mono(ab) {
   for (let i = 0; i < a.length; i++) out[i] = (a[i] + b[i]) / 2;
   return out;
 }
+/** Loudness over time, stretched so quiet verses and loud choruses look different even in heavily mastered songs. */
 export function peaksOf(x, n = 600) {
-  const out = new Uint8Array(n), step = x.length / n; let top = 1e-4;
-  const raw = Array.from({ length: n }, (_, i) => { let m = 0; for (let k = Math.floor(i * step), e = Math.floor((i + 1) * step), s = Math.max(1, (e - k) >> 9); k < e; k += s) m = Math.max(m, Math.abs(x[k])); top = Math.max(top, m); return m; });
-  raw.forEach((m, i) => { out[i] = Math.round(255 * Math.sqrt(m / top)); });
-  return out;
+  const step = x.length / n, raw = Array.from({ length: n }, (_, i) => {
+    let sum = 0, c = 0; for (let k = Math.floor(i * step), e = Math.floor((i + 1) * step), s = Math.max(1, (e - k) >> 9); k < e; k += s) { sum += x[k] * x[k]; c++; }
+    return Math.sqrt(sum / Math.max(1, c));
+  });
+  const sorted = [...raw].sort((p, q) => p - q), lo = sorted[Math.floor(n * .08)] * .8, hi = sorted[Math.floor(n * .985)] || 1e-4;
+  return Uint8Array.from(raw, (m) => Math.round(255 * Math.min(1, .06 + .94 * Math.max(0, (m - lo) / Math.max(1e-6, hi - lo)) ** 1.15)));
 }
 async function to16k(x, from) {
   const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext, c = new Ctx(1, Math.max(1, Math.ceil(x.length / from * HZ)), HZ);
@@ -86,7 +89,7 @@ async function listen(job, audio) {
       else if (m.stage === 'transcribe') { began = performance.now(); job.show({ pct: 0, detail: 'Listening' }); }
       else if (m.type === 'window') {
         words = words.concat(m.words); const d = (m.index + 1) / m.count;
-        job.show({ pct: d, detail: `Listening: ${Math.round(d * 100)}%${left(d, began)}`, live: words.slice(-22).map((w) => (prefs.censor ? C.censorWord(w.text, prefs.censorStyle) : w.text)).join(' ') });
+        job.show({ pct: d, detail: `Listening: ${Math.round(d * 100)}%${left(d, began)}`, live: words.slice(-22).map((w) => (prefs.censor ? C.censorWord(w.text, prefs.censorStyle) : w.text)).join(' ').replace(/ (?=[-,.!?])/g, '') });
       }
     });
     return m.words;
@@ -227,7 +230,7 @@ async function next() {
     job.state = job.ctl.signal.aborted ? 'stopped' : 'failed'; job.error = e.message;
     stopWorkers();
   }
-  jobs.splice(jobs.indexOf(job), 1); busy = false; stayAwake(false);
+  jobs.splice(jobs.indexOf(job), 1); busy = false; if (!jobs.length) stayAwake(false);      // the phone only allows starting this while the app is open, so keep it between songs
   emit('jobs'); emit('finished', job);
   next();
 }

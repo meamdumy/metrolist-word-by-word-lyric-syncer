@@ -12,7 +12,6 @@ function nameOf(d, f = prefs.format) {
   const stem = prefs.fileName.replace(/\{title\}/gi, clean(d.title)).replace(/\{artist\}/gi, clean(d.artist)).replace(/^[\s-]+|[\s-]+$/g, '').replace(/\s+/g, ' ') || clean(d.title) || 'Lyrics';
   return clean(stem) + (F.tag ? ` (${F.tag})` : '') + '.' + (f === 'words' || f === 'lines' ? prefs.lrcExt : F.ext);
 }
-const TYPE = { srt: 'application/x-subrip', vtt: 'text/vtt', ttml: 'application/ttml+xml' };
 /** The main way out: word-timed lyrics, exactly as Metrolist's editor takes them. */
 export async function copyDoc(d) {
   if (!(await copyText(textOf(d, 'words'), ''))) return;
@@ -22,7 +21,7 @@ export async function copyDoc(d) {
 async function saveDoc(d) {
   const name = nameOf(d), text = textOf(d);
   if (app) { if (app.save(name, text)) say(`Saved to Downloads: ${name}`); else say('The file couldn’t be saved. Use Share instead.'); return; }
-  const a = document.createElement('a'), url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  const a = document.createElement('a'), url = URL.createObjectURL(new Blob([text], { type: /\.txt$/.test(name) ? 'text/plain;charset=utf-8' : 'application/octet-stream' }));
   a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
   say(`Saved ${name}`);
 }

@@ -27,7 +27,7 @@ val copySite = tasks.register<CopySite>("copySite") {
     from.set(site)
     files.from(fileTree(site) { include("index.html", "whisper-worker.js", "separator-worker.js", "manifest.webmanifest", "fonts/*", "icons/*", "helper/*.py") })
 }
-androidComponents { onVariants { it.sources.assets?.addGeneratedDirectory(copySite, CopySite::out) } }
+androidComponents { onVariants { it.sources.assets?.addGeneratedSourceDirectory(copySite, CopySite::out) } }
 
 android {
     namespace = "io.github.meamdumy.lyricfetcher"

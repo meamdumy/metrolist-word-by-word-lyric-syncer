@@ -16,6 +16,7 @@ const test = base.extend({
     expect(errors, 'no errors on the page').toEqual([]);
   },
 });
+test.use({ serviceWorkers: 'block' });          // otherwise made-up answers don't reach pages in WebKit
 const openFile = async (page, name = 'The Testers - Silver Sea.srt', text = SRT) => {
   await page.goto('/');
   await page.locator('#files').setInputFiles({ name, mimeType: 'application/x-subrip', buffer: Buffer.from(text) });
@@ -173,8 +174,10 @@ test('a YouTube link without the helper explains what to do on this device', asy
   await expect(g).toContainText(isMobile ? (browserName === 'webkit' ? 'Save the song to Files' : 'Get the Android app') : 'youtube_audio_helper.py');
 });
 
-test('works with no connection after the first visit', async ({ page, context, browserName }) => {
-  test.skip(browserName === 'webkit', 'Playwright’s WebKit can’t go offline with a service worker');
+test.describe('offline', () => {
+  test.use({ serviceWorkers: 'allow' });
+  test('works with no connection after the first visit', async ({ page, context, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Playwright can only take Chromium offline behind a service worker (real Firefox: checked by stopping the server)');
   await page.goto('/');
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => navigator.serviceWorker.controller || new Promise((r) => { navigator.serviceWorker.oncontrollerchange = r; }).then(() => 1)).then(() => 1));
   await page.waitForTimeout(500); await page.reload();
@@ -182,6 +185,7 @@ test('works with no connection after the first visit', async ({ page, context, b
   await context.setOffline(true); await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.goto('/#sample'); await expect(page.locator('.ln')).toHaveCount(6);
+  });
 });
 
 for (const theme of ['light', 'dark']) test(`readable and usable by everyone (${theme})`, async ({ page }) => {

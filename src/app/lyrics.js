@@ -10,14 +10,17 @@ export async function find(query, signal) {
     const list = await r.json();
     return (Array.isArray(list) ? list : []).filter((x) => !x.instrumental && (x.plainLyrics || x.syncedLyrics)).slice(0, 25).map((x) => {
       const syn = x.syncedLyrics ? C.parseSynced(x.syncedLyrics) : null;
-      return { id: x.id, title: x.trackName || 'Untitled', artist: x.artistName || 'Unknown artist', album: x.albumName || '', length: x.duration || 0, lines: syn ? syn.lines : C.parseLyrics(x.plainLyrics), times: syn ? syn.times : null };
+      // Entries from videos repeat themselves: "Artist - Song", by "Video • Artist".
+      const artist = (x.artistName || 'Unknown artist').replace(/^(Video|Song)\s*[•·]\s*/i, ''), name = x.trackName || 'Untitled';
+      const title = name.toLowerCase().startsWith(artist.toLowerCase() + ' - ') ? name.slice(artist.length + 3) : name;
+      return { id: x.id, title, artist, album: x.albumName || '', length: x.duration || 0, lines: syn ? syn.lines : C.parseLyrics(x.plainLyrics), times: syn ? syn.times : null };
     }).filter((x) => x.lines.length);
   } catch (e) {
     if (signal && signal.aborted) throw e;
     throw new Error(e.name === 'AbortError' ? 'LRCLIB took too long to answer. Try again.' : e instanceof TypeError ? 'LRCLIB can’t be reached. Check your connection.' : e.message);
   } finally { clearTimeout(t); }
 }
-const once = (list) => { const seen = new Set(); return list.filter((c) => { const k = `${c.title}|${c.artist}`.toLowerCase(); return !seen.has(k) && seen.add(k); }); };
+const once = (list) => { const seen = new Set(); return list.filter((c) => { const k = [`${c.title}|${c.artist}`.toLowerCase(), c.lines.map(C.normWord).join('|') + !!c.times]; const old = k.some((x) => seen.has(x)); k.forEach((x) => seen.add(x)); return !old; }); };
 
 /** Best first: explains what was heard, is as long as the recording, has times, is the more complete text. */
 export function rank(list, heard, length) {
@@ -36,7 +39,7 @@ export function rankByName(list, query) {
 export function cleanName(name) {
   return String(name || '').replace(/\.(mp3|m4a|aac|wav|flac|ogg|oga|opus|webm|mp4|mov|mkv|wma|aiff?|srt|vtt|sbv|txt|lrc)$/i, '')
     .replace(/\s*[([][^)\]]*(official|video|audio|lyric|visuali[sz]er|hd|4k|remaster|music|mv|explicit|edited|words|lines)[^)\]]*[)\]]/ig, '')
-    .replace(/_+/g, ' ').replace(/^\d{1,2}[\s.-]+(?=\D)/, '').replace(/\s+/g, ' ').trim();
+    .replace(/_+/g, ' ').replace(/^(?:0\d|\d{1,2}(?=\s*[.-]))[\s.-]+(?=\D)/, '').replace(/\s+/g, ' ').trim();
 }
 /** "Artist - Title" → both parts. */
 export function nameParts(name) {

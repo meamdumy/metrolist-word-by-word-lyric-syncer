@@ -85,7 +85,6 @@ export function learnSpeed(key, seconds, songSeconds) {
 }
 
 export async function showUsing() {
-  if (!hw.checked) return;
   const c = choice(), have = await onDisk(c.files), took = speed(c.key);
   $('usingText').textContent = `Listens with ${c.name} in ${prefs.lang === 'auto' ? 'any language' : LANGS[prefs.lang]}. ` + (have ? (took ? took[0].toUpperCase() + took.slice(1) + '.' : 'Ready on this device.') : `${size(c.mb)} to get, once.`);
 }
@@ -123,4 +122,5 @@ export function initDevice() {
   $('models').onchange = (e) => { if (e.target.name === 'model') { setPref('model', e.target.value); showModels(); } };
   on('pref', (k) => { if (k === 'model' || k === 'lang' || k === 'speeds') showUsing(); });
   on('hw', showUsing);
+  setTimeout(() => { if (!hw.checked) showUsing(); }, 900);          // some browsers take seconds to answer about the graphics card
 }

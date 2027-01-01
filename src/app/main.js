@@ -130,10 +130,12 @@ function fromText(text, name) {
 }
 async function takeLink(url) {
   $('guide').innerHTML = '<p class="note">Checking…</p>';
-  if (!(await helperReady())) { $('guide').innerHTML = `<div class="card">${guide(true) || '<p class="note">The app’s YouTube part isn’t answering. Close the app and open it again.</p>'}</div>`; $('guide').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
+  const helper = await helperReady();
+  if (!helper) { $('guide').innerHTML = `<div class="card">${guide(true) || '<p class="note">The app’s YouTube part isn’t answering. Close the app and open it again.</p>'}</div>`; $('guide').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
   $('guide').textContent = '';
   await hwReady; if (!(await okToFetch())) return;
-  addSong({ url }); $('intakeText').value = ''; $('intakeText').blur();
+  addSong({ url }); if (parseInt(helper, 10) < 3) say('A newer YouTube helper is out. It sets itself up and retries when YouTube refuses.', { act: 'Show me', do: openHelp });
+  $('intakeText').value = ''; $('intakeText').blur();
   requestAnimationFrame(() => $('jobs').scrollIntoView({ block: 'center', behavior: 'smooth' }));
 }
 let searching = null;

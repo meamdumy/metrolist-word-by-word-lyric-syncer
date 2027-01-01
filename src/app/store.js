@@ -56,6 +56,7 @@ export const edit = (d, rows, o) => commit(d, withRows(d, rows), o);
 export function undo(d) { if (!d.undo.length) return; d.redo.push(d.state); d.state = d.undo.pop(); d.lastKey = null; persist(d); emit('doc', d); }
 export function redo(d) { if (!d.redo.length) return; d.undo.push(d.state); d.state = d.redo.pop(); d.lastKey = null; persist(d); emit('doc', d); }
 
+const KEEP = 150e6;                                // bigger files (long videos) are only held until the page closes
 const timers = new Map();
 let warned = false;
 const failed = () => { if (!warned) { warned = true; say('This browser isn’t letting songs be kept. Save your lyrics before you close the page.', { stay: true }); } };
@@ -70,10 +71,10 @@ async function save(d) {
   if (!docs.includes(d)) return;
   const { id, title, artist, made, cues, length, peaks, how, lang, state } = d;
   try {
-    const r = await ask('songs', 'readwrite', (s) => s.put({ id, title, artist, made, cues, length, peaks, how, lang, state, hasAudio: !!d.hasAudio }));
+    const r = await ask('songs', 'readwrite', (s) => s.put({ id, title, artist, made, cues, length, peaks, how, lang, state, hasAudio: !!d.hasAudio && !(d.audio && d.audio.size >= KEEP) }));
     if (r === undefined) return failed();
   } catch { return failed(); }
-  if (d.saveSound && d.audio) {
+  if (d.saveSound && d.audio && d.audio.size < KEEP) {
     d.saveSound = false;
     try { await ask('sound', 'readwrite', (s) => s.put({ id, audio: d.audio, vocals: d.vocals ? Int16Array.from(d.vocals, (x) => Math.max(-1, Math.min(1, x)) * 32767) : null })); }
     catch { say('There’s no room to keep this song’s sound. The lyrics are saved.', { stay: true }); }

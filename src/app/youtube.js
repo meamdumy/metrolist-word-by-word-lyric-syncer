@@ -20,7 +20,7 @@ export function linkIn(text) {
 }
 export async function helperReady() {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), onHelper ? 6000 : 2500);
-  try { const j = await (await fetch(HOST + '/status', { signal: ctl.signal, cache: 'no-store' })).json(); return j.helper === 'whisper-lyric-fetcher'; }
+  try { const j = await (await fetch(HOST + '/status', { signal: ctl.signal, cache: 'no-store' })).json(); return j.helper === 'whisper-lyric-fetcher' && (j.version || '1'); }
   catch { return false; } finally { clearTimeout(t); }
 }
 export async function fetchAudio(url, signal, onBytes) {
