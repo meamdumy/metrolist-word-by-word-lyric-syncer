@@ -38,7 +38,7 @@ export function render() {
 function line(r, flag, off) {
   const li = document.createElement('li'), t = R.displayWords(r.w, prefs), at = fine(R.startOf(r) + off);
   li.className = 'ln' + (flag ? ' check' : '');
-  li.innerHTML = `<button class="at" aria-label="Play from ${at}" title="Play from here">${at}</button><p>` +
+  li.innerHTML = `<button class="at" aria-label="Play from ${at}" title="Play from here">${at}</button><p${/[\u0590-\u08ff\ufb1d-\ufefc]/.test(R.plainText(r)) ? ' dir="rtl"' : ''}>` +
     r.w.map((w, k) => `<button class="w" data-k="${k}" tabindex="${k ? -1 : 0}">${esc(t[k] || w.t)}</button>`).join(' ') +
     (flag ? ` <span class="flag" title="${WHY[flag][1]}">${WHY[flag][0]}</span>` : '') +
     `</p><button class="icon more" aria-label="Edit line: ${esc(t.join(' '))}" title="Edit this line">${icon('more')}</button>`;

@@ -236,6 +236,8 @@ h2:focus-visible, main:focus-visible { outline: 0; }
 .playing .ln.past { opacity: .62; }
 .playing .ln.now { opacity: 1; }
 .fx-fill .now .w, .demo .w { background-image: linear-gradient(90deg, var(--sung) calc(var(--p) * 1%), currentColor calc(var(--p) * 1%)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+[dir='rtl'] { text-align: right; }
+.fx-fill .now [dir='rtl'] .w { background-image: linear-gradient(270deg, var(--sung) calc(var(--p) * 1%), currentColor calc(var(--p) * 1%)); }
 #sheet .w.sel { background-image: none; background-clip: border-box; -webkit-background-clip: border-box; -webkit-text-fill-color: currentColor; color: var(--ink); }
 .fx-pop .now .w { transition: color .1s, scale .18s; display: inline-block; }
 .fx-pop .now .w.sung { color: var(--sung); }
