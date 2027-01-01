@@ -59,6 +59,8 @@ Pick under **Accuracy** on the first page. Models download once and stay on your
 
 The last two follow the methods of [LRCGen](https://github.com/final-wav/LRCGen) and [ELYSY](https://github.com/gabrielxcom/elysy), rebuilt from open MIT-licensed models; they don't contain either tool's code. Words are timed with wav2vec2 the way [WhisperX](https://github.com/m-bain/whisperX) does it, which works for English. Real lyrics come from [LRCLIB](https://lrclib.net), or paste your own.
 
+**Work in small pieces** (on by default on phones) is for devices that run out of memory: the song is cut into pieces of ½ to 8 MB, your choice, worked on one at a time and joined at the end. Opening a 4½-minute song then holds about a third of the sound in memory at once. The result is very nearly the same as doing the song in one go, but not perfectly: a word right at a join may be heard or timed slightly differently, and LRCGen and ELYSY take longer. Those two also need about 2 GB of free memory for their voice model, however small the pieces. Pieces work for M4A (YouTube), AAC, MP3 and WAV; other files are opened whole.
+
 **Go easy** under *Look* halves the load on your device. Stop ends the work at once, and everything shuts down by itself after the last song.
 
 ## Making it yours

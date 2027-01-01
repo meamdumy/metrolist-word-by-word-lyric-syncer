@@ -102,6 +102,8 @@ input[type='range']::-moz-range-thumb { width: 18px; height: 18px; border-radius
 .note { color: var(--soft); font-size: 15px; line-height: 1.5; text-wrap: pretty; }
 .note.bad { color: var(--bad); }
 .stack { display: grid; gap: 12px; }
+#pieceBox { display: grid; gap: 8px; margin-bottom: 6px; }
+.note b { color: var(--ink); font-weight: 600; }
 .row2 { display: flex; gap: 8px; align-items: center; }
 .row2 > .field { flex: 1; min-width: 0; }
 .stepper { display: grid; grid-template-columns: 42px minmax(0, 1fr) 42px; gap: 4px; align-items: center; }

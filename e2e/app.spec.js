@@ -52,8 +52,8 @@ test('a song in pieces is the same sound as the whole song', async ({ page }) =>
   const notes = [];
   for (const on of [false, true]) {
     await page.goto('/'); await page.evaluate(() => document.getElementById('openLook').click());
-    await page.locator('#pieces').setChecked(on, { force: true });
-    if (on) { await page.locator('#pieceMb').fill('0.5'); await expect(page.locator('#pieceOut')).toContainText('0.5 MB'); }
+    await page.locator('#pieces').setChecked(on);
+    if (on) { await page.locator('#pieceMb').fill('0.5'); await expect(page.locator('#pieceOut')).toContainText('0.5 MB'); await expect(page.locator('#pieceBox')).toContainText('not perfectly'); }
     await page.locator('#dLook [data-close]').click();
     await page.evaluate(() => { new MutationObserver(() => { const t = document.querySelector('.job .note'); if (t && /piece/.test(t.textContent)) window.saw = t.textContent; }).observe(document.getElementById('jobs'), { childList: true, subtree: true, characterData: true }); });
     await page.locator('#files').setInputFiles({ name: 'A - Tone.wav', mimeType: 'audio/wav', buffer: wav });
