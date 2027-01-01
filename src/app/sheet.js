@@ -98,7 +98,7 @@ function openPop(from, html, label) {
   if (matchMedia('(max-width: 600px)').matches) { const r = from.closest('.ln').getBoundingClientRect(), room = innerHeight - pop.offsetHeight - 14; list.style.paddingBottom = pop.offsetHeight + 'px'; if (r.bottom > room) scrollBy({ top: r.bottom - room, behavior: calm() ? 'auto' : 'smooth' }); return; }
   const r = from.getBoundingClientRect(), W = pop.offsetWidth, H = pop.offsetHeight;
   const below = r.bottom + 8 + H < innerHeight - 110 || r.top < H + 20;
-  pop.style.left = Math.max(12, Math.min(innerWidth - W - 12, r.left + r.width / 2 - W / 2)) + scrollX + 'px';
+  pop.style.left = Math.max(12, Math.min(innerWidth - W - 12, list.getBoundingClientRect().right - W, r.left + r.width / 2 - W / 2)) + scrollX + 'px';
   pop.style.top = (below ? r.bottom + 8 : r.top - H - 8) + scrollY + 'px';
   const over = r.bottom + 8 + H - (innerHeight - 110); if (below && over > 0) scrollBy({ top: over, behavior: calm() ? 'auto' : 'smooth' });
 }

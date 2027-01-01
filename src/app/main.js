@@ -215,7 +215,7 @@ function showSong() {
   else if (hint) al.innerHTML = `<p><b>Press a time</b> to hear the song from there. <b>Press a word</b> to fix it.</p><button class="btn" data-do="know">Got it</button>`;
   else if (doc.sample && !ps.length) al.innerHTML = '<p>A made-up song to try things on. Press play, then press any time or word.</p>';
   else if (ps.length) al.innerHTML = guessed === rows.length ? `<p>These lyrics have no times yet.</p><button class="btn" data-do="${doc.hasAudio ? 'tap' : 'add'}">${doc.hasAudio ? 'Tap them in' : 'Add the song'}</button>`
-    : `<p>${plural(ps.length, 'line needs', 'lines need')} a second look.</p>${guessed > 1 ? `<button class="btn" data-do="drop">Remove ${guessed} guessed</button>` : ''}${doc.hasAudio ? '' : '<button class="btn" data-do="add">Add the song</button>'}<button class="btn" data-do="next">Show me</button>`;
+    : `<p>${plural(ps.length, 'line needs', 'lines need')} a second look.</p>${guessed > 1 ? `<button class="btn" data-do="drop">Remove ${guessed} guessed</button>` : ''}${doc.hasAudio ? '' : '<button class="btn phone-only" data-do="add">Add the song</button>'}<button class="btn" data-do="next">Show me</button>`;
   // Lyrics
   const m = s.match;
   $('wrong').hidden = !heardKind || doc.sample; $('wrong').textContent = m ? 'Wrong lyrics?' : 'Find the real lyrics';
