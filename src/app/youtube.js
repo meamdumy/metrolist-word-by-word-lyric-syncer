@@ -25,9 +25,15 @@ export async function helperReady() {
 }
 export async function fetchAudio(url, signal, onBytes) {
   let r;
+  for (let go = 0; ; go++) {
   try { r = await fetch(`${HOST}/audio?url=${encodeURIComponent(url)}`, { signal }); }
   catch (e) { if (signal.aborted) throw e; throw new Error(app ? 'The app couldn’t reach YouTube. Check your connection.' : 'The YouTube helper stopped. Start it again.'); }
-  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || `YouTube didn’t give the sound (error ${r.status}).`); }
+  if (r.ok) break;
+  const said = (await r.json().catch(() => ({}))).error || `YouTube didn’t give the sound (error ${r.status}).`;
+  if (!/403|Forbidden/.test(said)) throw new Error(said);              // helper 3 retries refusals itself; older ones don't
+  if (go >= 3) throw new Error('YouTube keeps refusing this download. Try again in a minute, or get the newest helper under Help.');
+  await new Promise((ok) => setTimeout(ok, 1200));
+  }
   const head = (h) => { try { return decodeURIComponent(r.headers.get(h) || ''); } catch { return ''; } };
   const total = +r.headers.get('Content-Length') || 0, type = r.headers.get('Content-Type') || 'audio/mp4', parts = [], rd = r.body.getReader();
   let got = 0;
