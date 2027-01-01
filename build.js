@@ -1,35 +1,30 @@
-// Builds index.html (standalone site, e.g. GitHub Pages) and dist/artifact.html (body-only page) from src/.
-// Usage: node build.js
-const fs = require('fs');
-const path = require('path');
+// Builds the site into the repository root (GitHub Pages serves it from there). Usage: npm run build
+import fs from 'node:fs';
+import { createHash } from 'node:crypto';
+import { build, transform } from 'esbuild';
 
-const src = (f) => fs.readFileSync(path.join(__dirname, 'src', f), 'utf8');
-const page = src('page.html').replace('/*CORE*/', () => src('core.js').trim());
-const [head, body] = page.split('<!--/HEAD-->');
-if (body === undefined) throw new Error('src/page.html is missing the <!--/HEAD--> marker');
+const read = (f) => fs.readFileSync(f, 'utf8');
+const { version } = JSON.parse(read('package.json'));
+const bundle = async (entry, o = {}) => (await build({ entryPoints: [entry], bundle: true, minify: true, write: false, target: ['es2022', 'chrome111', 'firefox114', 'safari16.4'], legalComments: 'none', charset: 'utf8', ...o })).outputFiles[0].text;
+const safe = (js) => js.replace(/<\/script/gi, '<\\/script');
 
-const favicon = "data:image/svg+xml," + encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#14171C"/>' +
-  '<rect x="6" y="9" width="20" height="5" rx="2" fill="#F4C542"/><rect x="6" y="18" width="14" height="5" rx="2" fill="#E7EAF0"/></svg>');
+const app = await bundle('src/app/main.js', { format: 'iife', define: { VERSION: JSON.stringify(version) } });
+const early = (await transform(read('src/early.js'), { minify: true })).code;
+const css = (await transform(read('src/fonts.css') + read('src/style.css'), { loader: 'css', minify: true, target: ['chrome111', 'firefox114', 'safari16.4'] })).code;
+const icons = Object.entries(JSON.parse(read('src/icons.json'))).map(([k, v]) => `<symbol id="i-${k}" viewBox="0 0 24 24">${v.replace(/'/g, '"')}</symbol>`).join('');
+const html = read('src/page.html').replace('/*EARLY*/', () => safe(early.trim())).replace('/*CSS*/', () => css.trim()).replace('/*ICONS*/', () => icons).replace('/*APP*/', () => safe(app.trim()));
+fs.writeFileSync('index.html', html);
 
-const site = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link rel="icon" href="${favicon}">
-${head.trim()}
-</head>
-<body>
-${body.trim()}
-</body>
-</html>
-`;
-
-fs.writeFileSync(path.join(__dirname, 'index.html'), site);
-for (const f of ['whisper-worker.js', 'separator-worker.js', 'stft.js', 'onnx-patch.js']) {
-  fs.copyFileSync(path.join(__dirname, 'src', f), path.join(__dirname, f));
-}
-fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true });
-fs.writeFileSync(path.join(__dirname, 'dist', 'artifact.html'), head.trim() + '\n' + body.trim() + '\n');
-console.log('Built index.html and dist/artifact.html');
+// Each worker is one file; only the two pinned CDN libraries stay outside.
+for (const w of ['whisper-worker', 'separator-worker']) fs.writeFileSync(`${w}.js`, await bundle(`src/workers/${w}.js`, { format: 'esm', external: ['https://*'] }));
+const id = version + '-' + createHash('sha1').update(html + read('whisper-worker.js') + read('separator-worker.js') + read('helper/youtube_audio_helper.py')).digest('hex').slice(0, 8);
+fs.writeFileSync('sw.js', (await transform(read('src/sw.js').replace('/*VERSION*/', id), { minify: true })).code);
+fs.writeFileSync('manifest.webmanifest', JSON.stringify({
+  name: 'Whisper Lyric Fetcher', short_name: 'Lyric Fetcher', description: 'Word-by-word lyrics for Metrolist, worked out on your own device.', id: './', start_url: './', scope: './', display: 'standalone',
+  background_color: '#15111a', theme_color: '#15111a', categories: ['music', 'utilities'],
+  icons: [{ src: 'icons/192.png', sizes: '192x192', type: 'image/png' }, { src: 'icons/512.png', sizes: '512x512', type: 'image/png' }, { src: 'icons/maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }, { src: 'icons/icon.svg', sizes: 'any', type: 'image/svg+xml' }],
+  share_target: { action: './share', method: 'POST', enctype: 'multipart/form-data', params: { title: 'title', text: 'text', url: 'url', files: [{ name: 'files', accept: ['audio/*', 'video/*', 'text/plain', '.srt', '.vtt', '.lrc'] }] } },
+  file_handlers: [{ action: './', accept: { 'audio/*': ['.mp3', '.m4a', '.wav', '.flac', '.ogg', '.opus'], 'text/plain': ['.srt', '.vtt', '.lrc'] } }],
+  launch_handler: { client_mode: 'focus-existing' },
+}));
+console.log(`Built ${id}: index.html ${(html.length / 1024).toFixed(0)} KB, workers ${((fs.statSync('whisper-worker.js').size + fs.statSync('separator-worker.js').size) / 1024).toFixed(0)} KB`);

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lyric Fetcher</string>
+    <string name="share_label">Get word-by-word lyrics</string>
+    <string name="working">Working on your song</string>
+    <string name="channel_work">While a song is worked on</string>
+    <string name="channel_done">When lyrics are ready</string>
+    <string name="cant_start">The app couldn’t start: %1$s\n\nClose it and open it again. If that doesn’t help, restart the phone.</string>
+</resources>

@@ -1,1891 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Whisper Lyric Fetcher</title>
-<meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="Turn a YouTube link, a song or an .srt file into word-timed lyrics like [00:05.38] <00:05.38>The <00:05.560>harbour <00:05.940>lights, with Whisper running in your browser.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
-<style>
-/* Layout: a two-pane workbench. Left = source files + rules, right = the lyric sheet you edit and export. */
-:root {
-  --bg: #F2F3F6;
-  --surface: #FFFFFF;
-  --sunken: #E8EAF0;
-  --ink: #14171C;
-  --muted: #5A6170;
-  --line: #D5D9E1;
-  --accent: #8A5700;          /* amber text on light */
-  --accent-fill: #F2B632;     /* subtitle yellow */
-  --accent-ink: #1E1600;
-  --stamp-bg: #FFF0C2;
-  --stamp-ink: #5C3B00;
-  --danger: #B3261E;
-  --danger-bg: #FBE3E1;
-  --warn: #8A4B00;
-  --warn-bg: #FCE8CC;
-  --ok: #1E7A45;
-  --focus: #2457C5;
-  --shadow: 0 1px 2px rgba(20, 23, 28, .06), 0 8px 24px rgba(20, 23, 28, .06);
-  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
-  --font-body: "Instrument Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
-  --r: 10px;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0C0E12; --surface: #14171D; --sunken: #1B1F27; --ink: #E7EAF0; --muted: #9BA3B2; --line: #2A2F3A;
-    --accent: #F4C542; --accent-fill: #F4C542; --accent-ink: #1E1600; --stamp-bg: #2E2610; --stamp-ink: #F4C542;
-    --danger: #FF8A80; --focus: #8AB4FF; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .3);
-    --danger-bg: #3A1A18; --warn: #FFB75E; --warn-bg: #3A2A12; --ok: #6FD49A;
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #0C0E12; --surface: #14171D; --sunken: #1B1F27; --ink: #E7EAF0; --muted: #9BA3B2; --line: #2A2F3A;
-  --accent: #F4C542; --accent-fill: #F4C542; --accent-ink: #1E1600; --stamp-bg: #2E2610; --stamp-ink: #F4C542;
-  --danger: #FF8A80; --focus: #8AB4FF; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .3);
-  --danger-bg: #3A1A18; --warn: #FFB75E; --warn-bg: #3A2A12; --ok: #6FD49A;
-  color-scheme: dark;
-}
+<meta name="description" content="Paste a YouTube Music link, get its real lyrics with a time on every word, and paste them into Metrolist. Works on your own device.">
+<meta name="theme-color" content="#1b1620">
+<meta property="og:title" content="Word-by-word lyrics for Metrolist">
+<meta property="og:description" content="Paste a YouTube Music link, get lyrics with a time on every word, paste them into Metrolist.">
+<meta property="og:image" content="https://meamdumy.github.io/metrolist-word-by-word-lyric-syncer/icons/512.png">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<script>/*EARLY*/</script>
+<style>/*CSS*/</style>
+</head>
+<body class="at-home">
+<a class="skip" href="#main">Skip to content</a>
 
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }
-body {
-  background: var(--bg); color: var(--ink);
-  font: 15px/1.5 var(--font-body);
-  padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px));
-  padding-block: 0 40px;
-}
-button, input, select, textarea { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.wrap { max-width: 1240px; margin: 0 auto; }
+<header class="top">
+  <button class="brand" id="goHome" aria-label="Whisper Lyric Fetcher, all songs">
+    <svg viewBox="0 0 512 512" aria-hidden="true"><rect class="plate" width="512" height="512" rx="140"/><rect class="bar on" x="104" y="132" width="224" height="64" rx="32"/><rect class="bar on" x="104" y="224" width="152" height="64" rx="32"/><rect class="bar" x="276" y="224" width="132" height="64" rx="32"/><rect class="bar" x="104" y="316" width="252" height="64" rx="32"/></svg>
+    <span>Whisper Lyric Fetcher</span>
+  </button>
+  <button class="pill" id="jobPill" hidden><span class="ring"></span><span id="jobPillText"></span></button>
+  <nav aria-label="Options" class="row2">
+    <button class="btn bare" id="openLook" aria-label="Look and feel"><svg class="i"><use href="#i-look"/></svg><span>Look</span></button>
+    <button class="btn bare" id="openHelp" aria-label="Help"><svg class="i"><use href="#i-help"/></svg><span>Help</span></button>
+  </nav>
+</header>
 
-/* ---------- masthead ---------- */
-.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; padding-block: 28px 22px; }
-.top h1 { font: 800 clamp(28px, 4.2vw, 44px)/1.02 var(--font-display); letter-spacing: -.02em; margin: 0; text-wrap: balance; }
-.top h1 span { color: var(--accent); }
-.top p { margin: 8px 0 0; color: var(--muted); max-width: 58ch; }
-.demo { font: 12.5px/1.7 var(--font-mono); color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 14px; min-width: 0; max-width: 100%; overflow-x: auto; white-space: nowrap; }
-.demo b { font-weight: 600; color: var(--ink); }
-.demo .arrow { color: var(--accent); padding: 0 6px; }
-.stamp { display: inline-block; font: 600 12.5px/1.6 var(--font-mono); background: var(--stamp-bg); color: var(--stamp-ink); border-radius: 5px; padding: 0 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-
-/* ---------- workbench ---------- */
-.bench { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "src sheet" "rules sheet"; gap: 20px; align-items: start; }
-.src-panel { grid-area: src; }
-.rules-panel { grid-area: rules; }
-.sheet { grid-area: sheet; }
-@media (max-width: 860px) { .bench { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "src" "sheet" "rules"; } }
-.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); min-width: 0; }
-.side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
-.side .sect { grid-template-columns: minmax(0, 1fr); }
-.side .sect > *, .field > * { min-width: 0; }
-.side select { width: 100%; max-width: 100%; text-overflow: ellipsis; }
-
-/* sources */
-.group.seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
-.group.seg button { text-align: center; padding-inline: 4px; font-weight: 600; }
-.pane { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
-.pane > *, .steps li, details.paste { min-width: 0; }
-.helper-state { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--muted); }
-.helper-state .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
-.helper-state.on .dot { background: var(--ok); }
-.helper-state.off .dot { background: var(--warn); }
-.helper-state a { color: var(--accent); }
-.steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 13px; }
-.steps a, .pane a { color: var(--accent); }
-.cmd { display: flex; align-items: center; gap: 4px; margin-top: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 2px 2px 2px 8px; min-width: 0; }
-.cmd code { flex: 1; min-width: 0; font: 12px/1.5 var(--font-mono); overflow-x: auto; white-space: nowrap; padding: 4px 0; }
-.cmd .icon-btn { width: 26px; height: 26px; font-size: 14px; }
-.whisper { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; border-radius: var(--r); background: var(--sunken); }
-.whisper .row2 { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 10px; }
-.whisper .row2 > span { font-size: 13.5px; min-width: 7ch; }
-#modelNote { display: block; color: var(--muted); font-size: 12px; line-height: 1.4; }
-
-/* job progress */
-.job { display: grid; gap: 10px; padding: 16px; border-bottom: 1px solid var(--line); background: var(--sunken); }
-.job-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.job-head strong { font: 700 16px/1.3 var(--font-display); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.job-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); }
-.job-steps li::before { content: "○ "; }
-.job-steps li.now { color: var(--ink); font-weight: 600; }
-.job-steps li.now::before { content: "● "; color: var(--accent-fill); }
-.job-steps li.ok { color: var(--ok); }
-.job-steps li.ok::before { content: "✓ "; }
-.meter { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
-.meter > div { height: 100%; width: 0; background: var(--accent-fill); border-radius: 99px; transition: width .25s; }
-.meter.busy > div { width: 35% !important; animation: slide 1.2s ease-in-out infinite; }
-@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
-.job-live { margin: 0; font-size: 14px; color: var(--ink); min-height: 1.4em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.job .fine { margin: 0; }
-
-/* download menu */
-.menu { position: relative; }
-.menu summary { list-style: none; }
-.menu summary::-webkit-details-marker { display: none; }
-.menu summary::after { content: "▾"; font-size: 11px; margin-left: 2px; }
-.menu-list { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 15; display: grid; min-width: 230px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 4px; }
-.menu-list button { display: grid; text-align: left; gap: 1px; border: 0; background: none; padding: 8px 10px; border-radius: 7px; cursor: pointer; }
-.menu-list button:hover, .menu-list button:focus-visible { background: var(--sunken); }
-.menu-list small { color: var(--muted); font-size: 12px; }
-@media (max-width: 560px) {
-  .menu-list { position: fixed; top: auto; left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); min-width: 0; z-index: 25; }
-}
-.version { font: 600 11px var(--font-mono); color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; vertical-align: middle; margin-left: 8px; letter-spacing: 0; }
-
-/* lyric matching */
-.search { display: flex; gap: 6px; }
-.search input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 7px 10px; }
-.search .btn { padding: 7px 12px; }
-.fine { font-size: 12.5px; color: var(--muted); line-height: 1.45; margin: 0; }
-.fine a { color: var(--accent); }
-.results { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.results button { width: 100%; text-align: left; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
-.results button:hover { background: var(--sunken); }
-.results button[aria-current="true"] { border-color: var(--accent-fill); background: var(--stamp-bg); }
-.results .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.results .a { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; grid-column: 1; }
-.results .pct { grid-row: 1 / span 2; grid-column: 2; align-self: center; font: 600 12px var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
-.results .pct.good { color: var(--ok); }
-.matchstate { display: grid; gap: 6px; padding: 10px 12px; border-radius: 9px; background: var(--stamp-bg); color: var(--stamp-ink); font-size: 13px; }
-.matchstate b { font-weight: 600; }
-.status { font-size: 13px; color: var(--muted); margin: 0; }
-.status.err { color: var(--danger); }
-.chip { font: 600 11px/1.5 var(--font-body); letter-spacing: .04em; text-transform: uppercase; padding: 0 7px; border-radius: 999px; white-space: nowrap; align-self: center; }
-.chip.check { background: var(--warn-bg); color: var(--warn); }
-.chip.est { background: var(--danger-bg); color: var(--danger); }
-.chip.lrc { background: var(--sunken); color: var(--muted); border: 1px solid var(--line); }
-.ln.lyric { grid-template-columns: auto minmax(0, 1fr) auto 30px; }
-.ln.lyric .text.words { line-height: 1.5; }
-.ln.removed .text { text-decoration: line-through; }
-.ln.lyric .text { font-size: 15.5px; padding: 2px 0; overflow-wrap: anywhere; }
-button.stamp { border: 0; cursor: pointer; }
-button.stamp:hover { outline: 1.5px solid var(--accent-fill); }
-.stamp.moved { box-shadow: inset 0 -2px 0 var(--accent); }
-.stamp-input { width: 9.5ch; font: 600 12.5px/1.6 var(--font-mono); border: 1px solid var(--accent); border-radius: 5px; padding: 0 4px; background: var(--surface); margin-top: 3px; }
-.sect { padding: 16px 18px; border-top: 1px solid var(--line); display: grid; gap: 12px; }
-.sect:first-child { border-top: 0; }
-.label { font: 600 11px/1.2 var(--font-body); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); margin: 0; }
-
-.drop { display: grid; place-items: center; gap: 6px; text-align: center; padding: 22px 14px; border: 1.5px dashed var(--line); border-radius: var(--r); background: var(--sunken); cursor: pointer; transition: border-color .15s, background .15s; }
-.drop:hover, .drop.over { border-color: var(--accent); }
-.drop strong { font: 600 15px/1.3 var(--font-display); }
-.drop small { color: var(--muted); }
-.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.drop:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
-
-details.paste summary { cursor: pointer; color: var(--muted); font-size: 13.5px; }
-details.paste[open] summary { margin-bottom: 8px; }
-details.paste textarea { width: 100%; min-height: 110px; resize: vertical; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 8px 10px; font: 12.5px/1.5 var(--font-mono); }
-
-.files { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.files li { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.files .pick { flex: 1; min-width: 0; text-align: left; display: grid; gap: 1px; padding: 7px 10px; border-radius: 8px; border: 1px solid transparent; background: none; cursor: pointer; }
-.files .pick:hover { background: var(--sunken); }
-.files .pick[aria-current="true"] { background: var(--stamp-bg); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
-.files .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.files .meta { font-size: 12px; color: var(--muted); }
-.icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 7px; border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer; }
-.icon-btn:hover { background: var(--sunken); color: var(--ink); }
-.icon-btn svg { width: 16px; height: 16px; }
-
-.field { display: grid; gap: 5px; }
-.field > span, .check span { font-size: 13.5px; }
-.field .row { display: flex; align-items: center; gap: 10px; }
-.field output { font: 600 12.5px var(--font-mono); min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
-.field small { color: var(--muted); font-size: 12px; line-height: 1.4; }
-select, input[type="number"] { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 6px 8px; }
-input[type="range"] { flex: 1; accent-color: var(--accent-fill); min-width: 0; }
-.check { display: flex; gap: 9px; align-items: flex-start; cursor: pointer; }
-.check input { margin: 3px 0 0; accent-color: var(--accent-fill); width: 16px; height: 16px; flex: none; }
-.link-btn { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; font-size: 13px; justify-self: start; }
-
-/* ---------- sheet ---------- */
-.sheet { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
-.sheet > * { min-width: 0; }
-.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.bar h2 { font: 700 18px/1.2 var(--font-display); margin: 0; flex: 1 1 220px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.group { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--surface); }
-.group > * { border: 0; border-left: 1px solid var(--line); background: none; padding: 6px 10px; min-height: 34px; }
-.group > *:first-child { border-left: 0; }
-.group button { cursor: pointer; font-size: 13.5px; }
-.group button:hover:not(:disabled) { background: var(--sunken); }
-.group button:disabled { opacity: .4; cursor: default; }
-.group button[aria-pressed="true"], .group button[aria-selected="true"] { background: var(--ink); color: var(--surface); }
-.group input[type="number"] { width: 78px; text-align: center; font: 600 13px var(--font-mono); border-radius: 0; font-variant-numeric: tabular-nums; }
-.group .cap { font-size: 12px; color: var(--muted); padding-inline: 10px 6px; display: inline-flex; align-items: center; }
-
-.sub { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--sunken); }
-.sub .hint { color: var(--muted); font-size: 13px; }
-.notice { padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 13.5px; background: var(--stamp-bg); color: var(--stamp-ink); }
-
-.lines { list-style: none; margin: 0; padding: 8px 8px 12px; max-height: min(68vh, 760px); overflow-y: auto; overscroll-behavior: contain; }
-.ln { display: grid; grid-template-columns: 30px auto minmax(0, 1fr) 30px; gap: 4px 10px; align-items: start; padding: 5px 6px; border-radius: 8px; }
-.ln:hover { background: var(--bg); }
-.ln .stamp { margin-top: 3px; }
-.ln .icon-btn { width: 28px; height: 28px; opacity: 0; transition: opacity .12s; }
-.ln:hover .icon-btn, .ln:focus-within .icon-btn, .touch .ln .icon-btn { opacity: 1; }
-.ln .join[hidden] { display: inline-grid !important; visibility: hidden; }
-.words { line-height: 1.85; min-width: 0; overflow-wrap: anywhere; }
-.w { border: 0; background: none; padding: 1px 2px; margin: 0 -1px; border-radius: 4px; cursor: pointer; font-size: 15.5px; }
-.w:hover { background: var(--sunken); }
-.mode-split .w:not(.first):hover { box-shadow: inset 2px 0 0 var(--accent-fill); background: var(--stamp-bg); }
-.mode-split .w.first { cursor: default; }
-.mode-split .w.first:hover { background: none; }
-.mode-edit .w:hover { text-decoration: underline dotted var(--accent); text-underline-offset: 4px; }
-.w.edited { color: var(--accent); }
-.w.gone { text-decoration: line-through; opacity: .45; }
-.w-input { font: inherit; font-size: 15.5px; border: 1px solid var(--accent); border-radius: 4px; padding: 0 4px; background: var(--surface); min-width: 4ch; max-width: 100%; }
-.ln.removed .words { color: var(--muted); font-style: italic; }
-.ln.removed .stamp { opacity: .5; text-decoration: line-through; }
-.gap-mark { display: block; height: 0; border-top: 1px dashed var(--line); margin: 6px 44px; }
-
-.textview { padding: 12px 16px 16px; }
-.textview textarea { width: 100%; min-height: min(62vh, 700px); resize: vertical; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); padding: 12px 14px; font: 13.5px/1.75 var(--font-mono); white-space: pre; overflow-wrap: normal; overflow-x: auto; font-variant-numeric: tabular-nums; }
-
-.foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); }
-.stats { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.btn { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: var(--surface); padding: 8px 14px; border-radius: 9px; cursor: pointer; font-weight: 600; font-size: 14px; }
-.btn:hover:not(:disabled) { background: var(--sunken); }
-.btn:disabled { opacity: .45; cursor: default; }
-.btn.primary { background: var(--accent-fill); color: var(--accent-ink); border-color: transparent; }
-.btn.primary:hover:not(:disabled) { filter: brightness(.95); background: var(--accent-fill); }
-.btn svg { width: 16px; height: 16px; }
-.btn.quiet, .btn.quiet:disabled { background: none; border-color: transparent; color: var(--ok); opacity: 1; font-weight: 500; padding-inline: 0; }
-.ln.lyric .text { cursor: text; border-radius: 4px; }
-.ln.lyric .text:hover { background: var(--sunken); }
-.line-input { width: 100%; font: inherit; font-size: 15.5px; border: 1px solid var(--accent); border-radius: 5px; padding: 1px 6px; background: var(--surface); }
-
-.empty { padding: 56px 20px; text-align: center; color: var(--muted); display: grid; gap: 8px; justify-items: center; }
-.empty strong { color: var(--ink); font: 700 20px var(--font-display); }
-
-.how { margin-top: 22px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 28px; color: var(--muted); font-size: 13.5px; }
-.how h3 { font: 700 14px var(--font-display); color: var(--ink); margin: 0 0 4px; }
-.how p { margin: 0; max-width: 60ch; }
-kbd { font: 600 11.5px var(--font-mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--surface); color: var(--ink); }
-
-.toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); transform: translateX(-50%) translateY(20px); background: var(--ink); color: var(--surface); padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; max-width: calc(100vw - 32px); z-index: 30; }
-.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-.toast.err { background: var(--danger); color: #fff; }
-
-.dropzone-overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 82%, transparent); border: 3px dashed var(--accent-fill); font: 800 28px var(--font-display); color: var(--ink); pointer-events: none; }
-
-@media (max-width: 560px) {
-  .ln { grid-template-columns: 28px minmax(0, 1fr) 28px; }
-  .ln .stamp { grid-column: 2; grid-row: 1; justify-self: start; }
-  .ln .words { grid-column: 2; grid-row: 2; }
-  .ln .join { grid-column: 1; grid-row: 1; }
-  .ln .del { grid-column: 3; grid-row: 1; }
-  .ln .icon-btn { opacity: 1; }
-  .lines { max-height: none; }
-}
-@media (max-width: 900px) { .how { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .how { grid-template-columns: minmax(0, 1fr); } }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-</style>
-<!--/HEAD-->
-<div class="wrap">
-  <header class="top">
-    <div>
-      <h1>Whisper Lyric <span>Fetcher</span><span class="version">v2</span></h1>
-      <p>Paste a YouTube link, drop a song or an .srt file, and get lyrics with a time on every line and every word, ready to copy or save as .txt or .srt. Whisper runs right in your browser.</p>
-    </div>
-    <div class="demo" aria-label="Example output">
-      <div><b>00:00:05,380 --&gt; 00:00:05,560</b> the<span class="arrow">·</span><b>00:00:05,560 --&gt; 00:00:05,940</b> harbour</div>
-      <div><span class="arrow">→</span><span class="stamp">[00:05.38]</span> &lt;00:05.38&gt;The &lt;00:05.560&gt;harbour &lt;00:05.940&gt;lights…</div>
-    </div>
-  </header>
-
-  <div class="bench">
-    <aside class="panel side src-panel" aria-label="Files and lyrics">
-      <div class="sect">
-        <div class="group seg" role="tablist" aria-label="Start from">
-          <button type="button" role="tab" id="tabYt" aria-selected="true" aria-controls="paneYt">YouTube</button>
-          <button type="button" role="tab" id="tabAudio" aria-selected="false" aria-controls="paneAudio">Song file</button>
-          <button type="button" role="tab" id="tabSub" aria-selected="false" aria-controls="paneSub">Subtitles</button>
-        </div>
-
-        <div class="pane" id="paneYt" role="tabpanel" aria-labelledby="tabYt">
-          <form class="search" id="ytForm">
-            <input type="url" id="ytUrl" placeholder="Paste a YouTube link" aria-label="YouTube link" autocomplete="off">
-            <button class="btn primary" type="submit" id="ytGo">Get lyrics</button>
-          </form>
-          <p class="helper-state" id="helperState"><span class="dot"></span><span><span id="helperText">Uses a small helper on your computer to fetch the audio</span> <a id="helperOpen" href="http://127.0.0.1:47823/" target="_blank" rel="noopener" hidden>If it’s running, open this page from the helper instead</a></span></p>
-          <details class="paste" id="helperHow">
-            <summary>Set up the YouTube helper (one time)</summary>
-            <p class="fine">Browsers can't download from YouTube, so a small helper does it on your computer. It needs Python.</p>
-            <ol class="steps">
-              <li>Install yt-dlp:<div class="cmd"><code id="cmdPip">python -m pip install -U yt-dlp</code><button type="button" class="icon-btn" data-copy="cmdPip" aria-label="Copy command" title="Copy">⧉</button></div></li>
-              <li><a href="helper/youtube_audio_helper.py" download="youtube_audio_helper.py">Download the helper</a>, then run it from the folder you saved it in:<div class="cmd"><code id="cmdRun">python youtube_audio_helper.py</code><button type="button" class="icon-btn" data-copy="cmdRun" aria-label="Copy command" title="Copy">⧉</button></div></li>
-              <li>It opens this converter at <a href="http://127.0.0.1:47823/" target="_blank" rel="noopener">127.0.0.1:47823</a>. Paste your link there and leave the helper's window open.</li>
-            </ol>
-            <p class="fine">Rather not run a helper? Download the audio yourself, then drop the file on this page:</p>
-            <div class="cmd"><code id="cmdYt">yt-dlp -f "bestaudio[ext=m4a]/bestaudio" -o "%(title)s.%(ext)s" "LINK"</code><button type="button" class="icon-btn" data-copy="cmdYt" aria-label="Copy command" title="Copy">⧉</button></div>
-          </details>
-        </div>
-
-        <div class="pane" id="paneAudio" role="tabpanel" aria-labelledby="tabAudio" hidden>
-          <label class="drop" id="dropAudio">
-            <input type="file" id="audioFile" accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.oga,.opus,.webm,.mp4,.mov">
-            <strong>Drop a song here</strong>
-            <small>MP3, M4A, WAV, FLAC, OGG or a video · stays on your computer</small>
-          </label>
-        </div>
-
-        <div class="pane" id="paneSub" role="tabpanel" aria-labelledby="tabSub" hidden>
-          <label class="drop" id="drop">
-            <input type="file" id="file" accept=".srt,.vtt,.lrc,.txt,application/x-subrip,text/vtt,text/plain" multiple>
-            <strong>Drop .srt or .lrc files here</strong>
-            <small>or click to choose · several at once is fine</small>
-          </label>
-          <details class="paste" id="pasteBox">
-            <summary>Paste subtitle text instead</summary>
-            <textarea id="pasteText" spellcheck="false" placeholder="1&#10;00:00:00,580 --> 00:00:00,900&#10;You'll"></textarea>
-            <button class="btn" type="button" id="pasteGo">Convert pasted text</button>
-          </details>
-        </div>
-
-        <div class="whisper" id="whisperBox">
-          <label class="row2" for="model">
-            <span>Model</span>
-            <select id="model"></select>
-          </label>
-          <label class="row2" for="lang">
-            <span>Sung in</span>
-            <select id="lang">
-              <option value="en">English</option>
-              <option value="auto">Detect the language</option>
-              <option value="es">Spanish</option><option value="fr">French</option><option value="de">German</option>
-              <option value="it">Italian</option><option value="pt">Portuguese</option><option value="nl">Dutch</option>
-              <option value="sv">Swedish</option><option value="pl">Polish</option><option value="ru">Russian</option>
-              <option value="uk">Ukrainian</option><option value="tr">Turkish</option><option value="ar">Arabic</option>
-              <option value="hi">Hindi</option><option value="id">Indonesian</option><option value="vi">Vietnamese</option>
-              <option value="ja">Japanese</option><option value="ko">Korean</option><option value="zh">Chinese</option>
-            </select>
-          </label>
-          <small id="modelNote"></small>
-        </div>
-
-        <ul class="files" id="files"></ul>
-      </div>
-
-      <div class="sect" id="matchSect">
-        <p class="label">Match to the real lyrics</p>
-        <div class="matchstate" id="matchState" hidden></div>
-        <form class="search" id="lyrSearch">
-          <input type="search" id="lyrQuery" placeholder="Artist and song title" aria-label="Artist and song title" autocomplete="off">
-          <button class="btn primary" type="submit" id="lyrGo">Find lyrics</button>
+<main id="main" tabindex="-1">
+  <section id="home">
+    <div class="hero">
+      <div class="pitch">
+        <h1><span class="nb">Word-by-word</span> lyrics <em>for Metrolist</em></h1>
+        <p class="lead">Paste a YouTube Music link. Get the song’s real lyrics with a time on every word, ready to paste into Metrolist.</p>
+        <form class="intake" id="intake">
+          <input id="intakeText" type="text" inputmode="url" placeholder="YouTube Music link" aria-label="YouTube Music link, or artist and song" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+          <button class="btn main" type="submit">Get lyrics</button>
         </form>
-        <p class="status" id="lyrStatus" hidden></p>
-        <ul class="results" id="lyrResults"></ul>
-        <p class="fine">Searches <a href="https://lrclib.net" target="_blank" rel="noopener">LRCLIB</a>, a free lyrics database, then lines the lyrics up with your subtitle timings. Genius doesn't let other sites read its lyrics: <a id="geniusLink" href="https://genius.com" target="_blank" rel="noopener">open Genius</a>, copy the lyrics and paste them here.</p>
-        <details class="paste" id="lyrPasteBox">
-          <summary>Paste lyrics from Genius or any site</summary>
-          <textarea id="lyrPaste" spellcheck="false" placeholder="[Verse 1]&#10;First lyric line&#10;Second lyric line"></textarea>
-          <button class="btn" type="button" id="lyrPasteGo">Match pasted lyrics</button>
-        </details>
-      </div>
-
-    </aside>
-
-    <aside class="panel side rules-panel" aria-label="Settings">
-      <div class="sect" id="rules">
-        <p class="label">Line rules</p>
-        <label class="field">
-          <span>Subtitle type</span>
-          <select id="grouping">
-            <option value="auto">Detect automatically</option>
-            <option value="word">Word-by-word: group words into lines</option>
-            <option value="cue">Already in lines: one line per subtitle</option>
-          </select>
-          <small id="groupingNote"></small>
-        </label>
-        <div class="word-only field">
-          <label for="gap">Pause that starts a new line</label>
-          <div class="row"><input type="range" id="gap" min="0.2" max="2" step="0.05"><output id="gapOut" for="gap"></output></div>
+        <div class="ways">
+          <button class="btn" id="pickFiles"><svg class="i"><use href="#i-file"/></svg>Open a song or lyric file</button>
+          <button class="btn" id="openPaste"><svg class="i"><use href="#i-paste"/></svg>Paste lyrics</button>
+          <button class="btn bare" id="sample">See a sample</button>
         </div>
-        <div class="word-only field">
-          <label for="maxChars">Longest line before it is split</label>
-          <div class="row"><input type="range" id="maxChars" min="25" max="120" step="1"><output id="maxOut" for="maxChars"></output></div>
-        </div>
-        <label class="check word-only"><input type="checkbox" id="capitalBreak"><span>Start a new line at a capitalised word<br><small style="color:var(--muted)">“I”, “I'm” and “I've” never count</small></span></label>
+        <p class="using"><span id="usingText">Checking this device…</span> <button class="text-btn" id="openModels">Change</button></p>
+        <div id="guide" aria-live="polite"></div>
       </div>
-
-      <div class="sect">
-        <p class="label">Output</p>
-        <label class="field">
-          <span>Lyric file format</span>
-          <select id="wordTimes">
-            <option value="1">A time on every word</option>
-            <option value="0">A time on each line only</option>
-          </select>
-          <small id="formatEg"></small>
-        </label>
-        <label class="field">
-          <span>Line timestamp</span>
-          <select id="precision">
-            <option value="2">[00:05.38] hundredths</option>
-            <option value="3">[00:05.380] milliseconds</option>
-          </select>
-        </label>
-        <label class="check"><input type="checkbox" id="capitalize"><span>Capitalise the first word of each line</span></label>
-        <label class="check"><input type="checkbox" id="trimPunct"><span>Drop commas left dangling at line ends</span></label>
-        <label class="check"><input type="checkbox" id="censor"><span>Censor curse words<br><small style="color:var(--muted)">In the sheet, the .txt and the .srt files. Matching still uses the real words.</small></span></label>
-        <label class="field" id="censorStyleBox">
-          <span>Censor style</span>
-          <select id="censorStyle">
-            <option value="partial">Keep first and last letter: f**k, s**t</option>
-            <option value="full">Hide the whole word: ****, ****</option>
-          </select>
-        </label>
-        <button class="link-btn" type="button" id="resetRules">Restore default rules</button>
-      </div>
-    </aside>
-
-    <section class="panel sheet" aria-label="Lyric sheet">
-      <div class="bar">
-        <h2 id="docName">Lyric sheet</h2>
-        <div class="group" role="group" aria-label="Shift all timestamps">
-          <span class="cap">Shift</span>
-          <button type="button" id="minus" title="Shift every timestamp 0.5 s earlier">−0.5s</button>
-          <input type="number" id="offset" step="0.05" aria-label="Offset in seconds" title="Offset in seconds, added to every timestamp">
-          <button type="button" id="plus" title="Shift every timestamp 0.5 s later">+0.5s</button>
-        </div>
-        <div class="group" role="group" aria-label="History">
-          <button type="button" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
-          <button type="button" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
-        </div>
-        <div class="group" role="tablist" aria-label="View">
-          <button type="button" role="tab" id="tabLines" aria-selected="true">Lines</button>
-          <button type="button" role="tab" id="tabText" aria-selected="false">.txt</button>
-        </div>
-      </div>
-      <div class="notice" id="notice" hidden></div>
-      <div class="job" id="job" hidden aria-live="polite">
-        <div class="job-head">
-          <strong id="jobTitle">Working</strong>
-          <button class="btn" type="button" id="jobCancel">Cancel</button>
-        </div>
-        <ol class="job-steps" id="jobSteps"></ol>
-        <div class="meter" role="progressbar" aria-label="Progress" id="jobMeter"><div id="jobBar"></div></div>
-        <p class="fine" id="jobDetail"></p>
-        <p class="job-live" id="jobLive"></p>
-      </div>
-      <div class="sub" id="lyricBar" hidden>
-        <span class="hint"><span id="lyricHint"></span> <button type="button" class="link-btn" id="dropGuessed" hidden></button></span>
-        <button class="btn primary" type="button" id="fixWords" title="Replace every transcribed word that differs from the lyrics, keeping your timings and line breaks"></button>
-        <button class="btn" type="button" id="alignVocals" hidden title="Time every word of the real lyrics on the isolated vocals"></button>
-        <div class="group" role="group" aria-label="Line source">
-          <span class="cap">Lines from</span>
-          <button type="button" id="srcLyrics" aria-pressed="true">Lyrics</button>
-          <button type="button" id="srcTrans" aria-pressed="false">Transcription</button>
-        </div>
-      </div>
-      <div class="sub" id="modeBar">
-        <div class="group" role="group" aria-label="What clicking a word does">
-          <span class="cap">Click a word to</span>
-          <button type="button" id="modeSplit" aria-pressed="true">Start a new line</button>
-          <button type="button" id="modeEdit" aria-pressed="false">Fix its spelling</button>
-        </div>
-        <span class="hint" id="modeHint"></span>
-      </div>
-      <ol class="lines mode-split" id="lines" aria-label="Lines"></ol>
-      <div class="textview" id="textView" hidden>
-        <textarea id="out" readonly spellcheck="false" aria-label="Converted text"></textarea>
-      </div>
-      <div class="empty" id="empty" hidden>
-        <strong>No file loaded</strong>
-        <span>Drop an .srt file anywhere on this page, or paste subtitle text.</span>
-      </div>
-      <div class="foot">
-        <span class="stats" id="stats"></span>
-        <div class="actions">
-          <button class="btn" type="button" id="copy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Copy text</button>
-          <button class="btn" type="button" id="saveAll" hidden>Download all</button>
-          <details class="menu" id="srtMenu">
-            <summary class="btn">Download .srt</summary>
-            <div class="menu-list" role="menu">
-              <button type="button" role="menuitem" id="saveSrtLines"><b>One subtitle per line</b><small>For video players and editors</small></button>
-              <button type="button" role="menuitem" id="saveSrtWords"><b>Word by word</b><small>One subtitle per sung word</small></button>
-            </div>
-          </details>
-          <button class="btn primary" type="button" id="save"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>Download .txt</button>
-        </div>
-      </div>
+      <div class="demo" id="demo" aria-hidden="true"></div>
+    </div>
+    <section class="jobs" id="jobs" aria-label="Songs being worked on"></section>
+    <section id="steps" aria-labelledby="stepsTitle">
+      <h2 id="stepsTitle">From Metrolist and back</h2>
+      <ol class="path">
+        <li><b>Share the song</b><p>In Metrolist, press Share on the song and copy its link.</p></li>
+        <li><b>Paste it here</b><p>The lyrics come back timed. Play the song and fix any word that’s off.</p></li>
+        <li><b>Copy it back</b><p>Press Copy for Metrolist. There, open the song’s lyrics, then ⋯, Edit, and paste.</p></li>
+      </ol>
     </section>
-  </div>
-
-  <section class="how" aria-label="How it works">
-    <div><h3>From a song</h3><p>Whisper listens to the song in your browser and writes down each sung word with its time. Nothing is uploaded; the model downloads once and is reused. Bigger models hear lyrics better but take longer. A graphics card (WebGPU) makes it much faster.</p></div>
-    <div><h3>Word-by-word files</h3><p>Transcription tools often write one word per subtitle. Words are joined into lines at pauses, at sentence ends and at capitalised words, and long lines are cut at their most natural break. Split pieces like <em>one</em> + <em>-trick</em> are glued back together.</p></div>
-    <div><h3>Fixing lines by hand</h3><p>Click any word to start a new line there, or use the ↑ button to join a line onto the one above. Switch to “Fix its spelling” to correct a word; clear a word to remove it. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes.</p></div>
-    <div><h3>Matching real lyrics</h3><p>Transcriptions mishear words. Find the song's lyrics and each real lyric line is lined up with the words that were heard, so you keep your file's timing with the correct words. Prefer your own line breaks? <em>Fix misheard words</em> corrects the transcription word by word instead. Lines marked <em>Check</em> or <em>Guessed</em> had little or nothing heard.</p></div>
-    <div><h3>Clean versions</h3><p>Turn on <em>Censor curse words</em> under Output to mask them in the sheet and every download, as f**k or ****. Only whole words are masked, so “class” or “Scunthorpe” stay as they are, and lyric matching still uses the real words.</p></div>
-    <div><h3>Timing</h3><p>Each line takes the start time of its first word. Use Shift to move every timestamp earlier or later if your player runs ahead or behind. Your files never leave this browser.</p></div>
+    <section id="libraryBox" aria-labelledby="libTitle">
+      <div class="lib-head"><h2 id="libTitle">Your songs</h2></div>
+      <ul class="library" id="library"></ul>
+    </section>
   </section>
+
+  <section id="song" hidden aria-label="Lyrics">
+    <div class="songhead">
+      <div class="who">
+        <input id="title" aria-label="Song title" placeholder="Song title" spellcheck="false" autocomplete="off">
+        <input id="artist" aria-label="Artist" placeholder="Add the artist" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="headtools">
+        <div class="seg" role="group" aria-label="Which words" id="which">
+          <button data-on="lyrics">Real lyrics</button><button data-on="heard">As heard</button>
+        </div>
+        <div class="seg" role="group" aria-label="View" id="views">
+          <button data-view="sheet">Sheet</button><button data-view="file">File</button>
+        </div>
+        <span class="row2" style="gap:0">
+          <button class="icon" id="undo" aria-label="Undo" title="Undo (Ctrl+Z)"><svg class="i"><use href="#i-undo"/></svg></button>
+          <button class="icon" id="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><svg class="i"><use href="#i-redo"/></svg></button>
+        </span>
+        <button class="btn narrow" id="openAdjust"><svg class="i"><use href="#i-tune"/></svg>Adjust</button>
+      </div>
+    </div>
+    <div class="sheetwrap">
+      <div class="alert" id="alert" hidden></div>
+      <ol id="sheet" aria-label="Lyric lines"></ol>
+      <textarea id="file" readonly spellcheck="false" aria-label="The file as it will be saved" hidden></textarea>
+    </div>
+    <div class="scrim" id="scrim"></div>
+    <aside id="adjust" aria-label="Adjust">
+      <div class="sheet-head"><h2>Adjust</h2><button class="icon" id="closeAdjust" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <details class="fold" id="foldLyrics" open>
+        <summary>Lyrics <small id="sumLyrics"></small></summary>
+        <div>
+          <p class="note" id="matchNote"></p>
+          <form class="row2" id="findForm"><input class="field" id="findText" type="search" aria-label="Artist and song" placeholder="Artist and song" autocomplete="off" enterkeyhint="search"><button class="btn" type="submit">Find</button></form>
+          <p class="note" id="findNote" role="status" hidden></p>
+          <ul class="results" id="results"></ul>
+          <button class="btn main" id="fixWords" hidden></button>
+          <div class="row2" style="flex-wrap:wrap">
+            <button class="btn" id="pasteLyrics">Paste lyrics</button>
+            <button class="btn bare" id="dropLyrics" hidden>Stop using these</button>
+          </div>
+        </div>
+      </details>
+      <details class="fold" id="foldTiming">
+        <summary>Timing <small id="sumTiming"></small></summary>
+        <div>
+          <div><span class="lab note">Move the whole song</span>
+            <div class="stepper"><button class="icon" id="earlier" aria-label="Earlier"><svg class="i"><use href="#i-minus"/></svg></button><input class="field" id="offset" inputmode="decimal" aria-label="Seconds added to every time"><button class="icon" id="later" aria-label="Later"><svg class="i"><use href="#i-plus"/></svg></button></div>
+          </div>
+          <div class="stack" id="alignBox"><button class="btn" id="alignGo"></button><p class="note" id="alignNote"></p></div>
+          <div class="stack"><button class="btn" id="tapGo">Tap the times in yourself</button><p class="note">Play the song and tap as each line starts.</p></div>
+        </div>
+      </details>
+      <details class="fold" id="foldLines">
+        <summary>Line breaks <small id="sumLines"></small></summary>
+        <div>
+          <label class="range"><span>New line after a pause of <output id="gapOut"></output></span><input type="range" id="gap" min="0.2" max="2" step="0.05"></label>
+          <label class="range"><span>Longest line <output id="maxOut"></output></span><input type="range" id="maxChars" min="20" max="120" step="1"></label>
+          <label class="switch"><span>New line at a capital letter<small>“I” and “I’m” don’t count</small></span><input type="checkbox" id="capitalBreak"></label>
+        </div>
+      </details>
+      <details class="fold" id="foldWords">
+        <summary>Words <small id="sumWords"></small></summary>
+        <div>
+          <label class="switch"><span>Capital at the start of each line</span><input type="checkbox" id="capitalize"></label>
+          <label class="switch"><span>Drop commas at line ends</span><input type="checkbox" id="trimPunct"></label>
+          <label class="switch"><span>Hide curse words</span><input type="checkbox" id="censor"></label>
+          <div class="stack" id="censorBox" hidden>
+            <div class="seg" role="group" aria-label="How to hide them" id="censorStyle"><button data-v="partial">f**k</button><button data-v="full">****</button></div>
+            <label><span class="note">Also hide</span><input class="field" id="censorAlso" placeholder="words, with commas" autocapitalize="off"></label>
+            <label><span class="note">Never hide</span><input class="field" id="censorNever" placeholder="words, with commas" autocapitalize="off"></label>
+          </div>
+        </div>
+      </details>
+    </aside>
+  </section>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div>
+    <button class="play" id="play" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="playShape" d="M7 4.5v15l12.5-7.5z"/></svg></button>
+    <p class="clock"><span id="now">0:00</span><small id="len">0:00</small></p>
+    <div class="wave" id="wave" role="slider" tabindex="0" aria-label="Position in the song" aria-valuemin="0"><canvas></canvas></div>
+    <div class="tools">
+      <button class="speed" id="speed" title="Playback speed" aria-label="Playback speed">1×</button>
+      <button class="btn" id="addAudio">Add the song</button>
+      <button class="btn" id="openSave" aria-label="Save as a file"><svg class="i"><use href="#i-save"/></svg><span>Save</span></button>
+      <button class="btn main" id="copy"><svg class="i"><use href="#i-copy"/></svg><span>Copy for Metrolist</span></button>
+    </div>
+    <div class="tapper" id="tapper" hidden>
+      <button class="btn main" id="tap">Tap</button>
+      <div class="seg" role="group" aria-label="What to tap" id="tapMode"><button data-v="line">Lines</button><button data-v="word">Words</button></div>
+      <button class="btn" id="tapDone">Done</button>
+    </div>
+  </div>
 </div>
 
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
-<div class="dropzone-overlay" id="overlay" hidden>Drop to convert</div>
+<div class="pop" id="pop" role="dialog" hidden></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<div class="drop" id="drop" hidden>Drop it anywhere</div>
+<input type="file" id="files" class="sr" tabindex="-1" aria-hidden="true" multiple>
+<input type="file" id="audioPick" class="sr" tabindex="-1" aria-hidden="true">
+<audio id="audio" preload="auto"></audio>
 
-<script>
-/*CORE*/
-</script>
-<script>
-(function () {
-  'use strict';
-  var S = window.SRTCore;
-  var $ = function (id) { return document.getElementById(id); };
-  var KEY = 'srt-lyric-converter.v1';   // storage name from before the rename, so saved work carries over
-  var DEFAULT_RULES = { wordTimes: true, censor: false, censorStyle: 'partial', grouping: 'auto', gap: 0.5, maxChars: 60, capitalBreak: true, capitalize: true, trimPunct: true, precision: 2 };
+<dialog id="dSave" aria-labelledby="tSave">
+  <div class="dhead"><h2 id="tSave">Save as a file</h2><button class="icon" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dbody">
+    <div class="choices two" id="formats" role="radiogroup" aria-label="Format"></div>
+    <pre class="eg" id="saveEg" tabindex="0" aria-label="Preview"></pre>
+    <div class="group">
+      <label><span class="note">File name</span><input class="field" id="fileName" spellcheck="false" autocomplete="off"></label>
+      <p class="note">Use <code>{title}</code> and <code>{artist}</code> to name every song the same way.</p>
+      <div id="lrcOpts" class="stack">
+        <div class="row2"><span style="flex:1">File ending</span><div class="seg" role="group" aria-label="File ending" id="lrcExt"><button data-v="txt">.txt</button><button data-v="lrc">.lrc</button></div></div>
+        <div class="row2"><span style="flex:1">Line times</span><div class="seg" role="group" aria-label="Line times" id="precision"><button data-v="2">05.38</button><button data-v="3">05.380</button></div></div>
+        <label class="switch"><span>Add title and artist at the top</span><input type="checkbox" id="tags"></label>
+      </div>
+    </div>
+  </div>
+  <div class="dfoot"><button class="btn" id="saveAll" hidden>Save all songs</button><button class="btn" id="shareFile" hidden><svg class="i"><use href="#i-share"/></svg>Share</button><button class="btn" id="copyFmt"><svg class="i"><use href="#i-copy"/></svg>Copy</button><button class="btn main" id="saveFile"><svg class="i"><use href="#i-save"/></svg>Save file</button></div>
+</dialog>
 
-  function load(k, d) { try { var v = localStorage.getItem(KEY + '.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
-  function save(k, v) { try { localStorage.setItem(KEY + '.' + k, JSON.stringify(v)); } catch (e) { } }
+<dialog id="dLook" aria-labelledby="tLook">
+  <div class="dhead"><h2 id="tLook">Look and feel</h2><button class="icon" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dbody">
+    <div class="preview" id="lookPreview" aria-hidden="true"></div>
+    <div class="group"><h3>Light</h3><div class="seg" role="group" aria-label="Light or dark" id="theme"><button data-v="auto">Match device</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+    <div class="group"><h3>Colour</h3><div class="swatches" id="palettes" role="group" aria-label="Colour"></div>
+      <label class="range"><span>Or pick your own</span><input type="range" class="hue" id="hue" min="0" max="360" step="1" aria-label="Your own colour"></label></div>
+    <div class="group"><h3>Lyric letters</h3><div class="faces" id="faces" role="group" aria-label="Lyric letters"></div>
+      <label class="range"><span>Size <output id="sizeOut"></output></span><input type="range" id="size" min="0.75" max="1.7" step="0.05"></label>
+      <label class="range"><span>Space between lines <output id="gapLnOut"></output></span><input type="range" id="lineGap" min="0.3" max="3" step="0.1"></label></div>
+    <div class="group"><h3>While it plays</h3><div class="seg" role="group" aria-label="Word effect" id="fx"><button data-v="fill">Fill words</button><button data-v="pop">Pop words</button><button data-v="line">Colour line</button></div>
+      <label class="switch"><span>Follow the song<small>Keep the line being sung in view</small></span><input type="checkbox" id="follow"></label></div>
+    <div class="group"><h3>This device</h3>
+      <label class="switch"><span>Go easy<small>Uses about half the power, so songs take about twice as long</small></span><input type="checkbox" id="gentle"></label>
+      <label class="switch"><span>Open a song as soon as it’s ready</span><input type="checkbox" id="autoOpen"></label></div>
+    <button class="btn" id="resetLook" style="justify-self:start">Back to the original look</button>
+  </div>
+</dialog>
 
-  var rules = Object.assign({}, DEFAULT_RULES, load('rules', {}));
-  var docs = [], active = -1, view = 'lines', clickMode = 'split', uid = 0;
+<dialog id="dModels" aria-labelledby="tModels">
+  <div class="dhead"><h2 id="tModels">How it listens</h2><button class="icon" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dbody">
+    <label class="group"><span class="note">The song is sung in</span><select class="field" id="lang"></select></label>
+    <div id="models" class="stack"></div>
+    <p class="note" id="deviceNote"></p>
+  </div>
+</dialog>
 
-  if (window.matchMedia && matchMedia('(hover: none)').matches) document.documentElement.classList.add('touch');
+<dialog id="dPaste" aria-labelledby="tPaste">
+  <div class="dhead"><h2 id="tPaste">Paste lyrics</h2><button class="icon" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dbody">
+    <p class="note" id="pasteNote"></p>
+    <textarea class="field" id="pasteText" rows="10" aria-label="Lyrics or subtitles" spellcheck="false"></textarea>
+  </div>
+  <div class="dfoot"><button class="btn main" id="pasteGo">Use this</button></div>
+</dialog>
 
-  /* ---------- helpers ---------- */
-  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function clock(sec) { sec = Math.max(0, sec); var m = Math.floor(sec / 60), s = Math.floor(sec % 60); return m + ':' + String(s).padStart(2, '0'); }
-  function clockFine(sec) { sec = Math.max(0, sec); var m = Math.floor(sec / 60), s = (sec - m * 60).toFixed(2).padStart(5, '0'); return m + ':' + s; }
-  var toastTimer;
-  function toast(msg, isErr) {
-    var t = $('toast'); t.textContent = msg; t.classList.toggle('err', !!isErr); t.classList.add('show');
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, isErr ? 5200 : 2400);
-  }
-  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+<dialog id="dPick" aria-labelledby="tPick">
+  <div class="dhead"><h2 id="tPick">Which one is it?</h2><button class="icon" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dbody"><p class="note" id="pickNote"></p><ul class="results" id="pickList"></ul></div>
+</dialog>
 
-  /* ---------- documents ---------- */
-  function makeDoc(name, raw, sample) {
-    var cues = S.parseSubtitles(raw);
-    if (!cues.length) return null;
-    return { id: ++uid, name: name, raw: raw, cues: cues, detected: S.detectKind(cues), byKind: {}, offset: 0, sample: !!sample, match: null };
-  }
-  function kindOf(doc) { return rules.grouping === 'auto' ? doc.detected : rules.grouping; }
-  function st(doc) {
-    var k = kindOf(doc);
-    if (!doc.byKind[k]) doc.byKind[k] = { kind: k, tokens: S.buildTokens(doc.cues, k), overrides: {}, edits: {}, undo: [], redo: [] };
-    return doc.byKind[k];
-  }
-  function linesOf(doc) {
-    if (doc.match && doc.match.on) return lyricLinesOf(doc);
-    var s = st(doc);
-    return S.buildLines({ tokens: s.tokens, kind: s.kind, overrides: s.overrides, edits: s.edits, offset: doc.offset }, rules);
-  }
+<dialog id="dHelp" class="help" aria-labelledby="tHelp">
+  <div class="dhead"><h2 id="tHelp">Help</h2><button class="icon" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dbody">
+    <div><h3>Putting lyrics into Metrolist</h3><p>Press Copy for Metrolist. In Metrolist, play the song, open its lyrics, press ⋯, then Edit, clear what’s there and paste.</p></div>
+    <div><h3>Getting a song in</h3><p>Paste a YouTube Music or YouTube link, open a song or video from this device, or open lyrics you already have (.srt, .vtt, .lrc, .txt). Typing an artist and song fetches its lyrics without any sound.</p></div>
+    <div id="helpYt"></div>
+    <div><h3>Fixing it</h3><p>Press a time to hear the song from there. Press a word to fix its spelling, move it, or start a new line at it. The ⋯ button edits a whole line.</p><p>Lines marked “Guessed” weren’t heard at all, and “Unsure” lines were mostly missed, so check those first.</p></div>
+    <div><h3>Keyboard</h3><div class="keys" id="keys"></div></div>
+    <div><h3>Privacy</h3><p>Songs are never uploaded. They’re worked on and kept on this device. Only the song’s name goes to <a href="https://lrclib.net" target="_blank" rel="noopener">LRCLIB</a> to find its lyrics, and models are downloaded from <a href="https://huggingface.co" target="_blank" rel="noopener">Hugging Face</a>.</p></div>
+    <div><h3>About</h3><p>Version <span id="version"></span>. Free and open: <a href="https://github.com/meamdumy/metrolist-word-by-word-lyric-syncer" target="_blank" rel="noopener">code on GitHub</a>. Made for Metrolist’s users, not by Metrolist’s makers. Only work on songs you have the right to use.</p><p id="installBox"></p></div>
+  </div>
+</dialog>
 
-  /* ---------- lyric matching ---------- */
-  var matchUid = 0;
-  function heardWords(doc) {
-    var s = st(doc);
-    return s.tokens.map(function (t) { return { i: t.i, text: s.edits[t.i] !== undefined ? s.edits[t.i] : t.text, start: t.start, end: t.end }; })
-      .filter(function (w) { return w.text.trim() !== ''; });
-  }
-  function aligned(doc) {
-    var key = kindOf(doc) + '|' + JSON.stringify(st(doc).edits) + '|' + doc.match.id;
-    if (doc._alignKey !== key) {
-      var tm = doc.match.times && doc.match.times.length === doc.match.lyrics.length ? doc.match.times : null;
-      doc._align = S.alignLyrics(heardWords(doc), doc.match.lyrics, tm); doc._alignKey = key;
-    }
-    return doc._align;
-  }
-  function wordFixes(doc) {
-    var key = kindOf(doc) + '|' + JSON.stringify(st(doc).edits) + '|' + doc.match.id;
-    if (doc._fixKey !== key) {
-      var words = heardWords(doc), f = S.lyricFixes(words, doc.match.lyrics), byToken = {};
-      Object.keys(f.texts).forEach(function (wi) { byToken[words[wi].i] = f.texts[wi]; });
-      doc._fix = { byToken: byToken, changed: f.changed }; doc._fixKey = key;
-    }
-    return doc._fix;
-  }
-  function fitOf(a) { return a.found / Math.max(1, Math.min(a.heard || a.total, a.total)); }
-  function lyricLinesOf(doc) {
-    var A = aligned(doc), te = doc.match.timeEdits || {};
-    // Lines the ELYSY / LRCGen pipeline lined up on the isolated vocals take those word times,
-    // as long as they stay in order with the lines before them.
-    var F = doc.match.forced && doc.match.forced.key === lyricsKey(doc.match.lyrics) ? doc.match.forced.lines : null, prevStart = -1, prevLast = -1;
-    return fitBetween(A.lines.map(function (L0, li) {
-      var L = L0, fw = F && F[li];
-      if (fw && fw.length && fw[0].start >= prevStart - 0.05) {
-        L = Object.assign({}, L0, { start: fw[0].start, end: fw[fw.length - 1].end, wordTimes: fw, source: 'aligned', conf: 1 });
-      }
-      var moved = te[li] !== undefined, base = moved ? te[li] : L.start, gone = !!(doc.match.removed && doc.match.removed[li]);
-      // A line next to vocal-aligned lines that kept its earlier time mustn't start inside the line before.
-      if (F && !moved && !gone && L.source !== 'aligned' && prevLast >= 0 && base < prevLast + 0.05) base = prevLast + 0.05;
-      var len = L.end != null && L.end > L.start ? L.end - L.start : 0, shift = base - L.start;
-      if (!gone) {
-        prevStart = base;
-        var wt = L.wordTimes || [];
-        prevLast = wt.length ? Math.max(base, wt[wt.length - 1].start + shift) : base;
-      }
-      var words = S.polishWords((L.wordTimes || []).map(function (w) { return { text: w.text, start: Math.max(base, w.start + shift) + doc.offset }; }), rules);
-      if (!words.length) words = S.polishWords([{ text: L.text, start: base + doc.offset }], rules);
-      return { end: base + len + doc.offset, start: base + doc.offset, words: words, text: words.map(function (w) { return w.text; }).join(' '), first: li, tokens: [], lyric: true, li: li, conf: L.conf,
-        estimated: L.source === 'guess', source: L.source, shift: base - L.start, wordTimes: L.wordTimes || [], moved: moved, empty: gone };
-    }), !!F);
-  }
-  // A line the aligner couldn't place keeps word gaps from its old timing; when the next line was lined up
-  // on the vocals and starts sooner, squeeze this line's words in before it instead of overlapping it.
-  function fitBetween(rows, on) {
-    if (!on) return rows;
-    rows.forEach(function (r, i) {
-      if (r.empty || r.source === 'aligned' || r.moved || r.words.length < 2) return;
-      var nx = null;
-      for (var j = i + 1; j < rows.length; j++) if (!rows[j].empty) { nx = rows[j]; break; }
-      if (!nx) return;
-      var stop = nx.start - 0.05, w = r.words, a = r.start, last = w[w.length - 1].start;
-      if (last <= stop || stop <= a) return;
-      var k = (stop - a) / (last - a);
-      w.forEach(function (x) { x.start = a + (x.start - a) * k; });
-      r.end = Math.min(r.end, nx.start);
-    });
-    return rows;
-  }
-  function applyMatch(doc, label, lyrics, resultId, times) {
-    commit(function (s, d) { d.match = { id: ++matchUid, label: label, lyrics: lyrics, times: times || null, timeEdits: {}, on: true, resultId: resultId || null }; }, doc);
-    var a = aligned(doc);
-    return a;
-  }
-  function queryFromName(name) {
-    return name.replace(/\.(srt|vtt|sbv|txt)$/i, '').replace(/^Sample - /, '')
-      .replace(/\s*[\(\[][^\)\]]*[\)\]]\s*/g, ' ').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
-  }
-  function parseClock(v) {
-    v = String(v).trim().replace(/^\[|\]$/g, '');
-    var m = /^(?:(\d+):)?(\d+(?:[.,]\d+)?)$/.exec(v);
-    if (!m) return NaN;
-    return (m[1] ? +m[1] * 60 : 0) + parseFloat(m[2].replace(',', '.'));
-  }
-  function textOf(doc) { return S.toText(linesOf(doc), rules); }
-  // A lyric file that came in as .txt/.lrc goes out with "(edited)" so it never replaces the original.
-  function outName(doc) {
-    var base = doc.name.replace(/\.(srt|vtt|sbv|txt|lrc)$/i, '');
-    return base + (/\.(txt|lrc)$/i.test(doc.name) ? ' (edited)' : '') + '.txt';
-  }
-  function cur() { return docs[active] || null; }
-
-  function snap(doc) { var s = st(doc); return JSON.stringify({ o: s.overrides, e: s.edits, f: doc.offset, m: doc.match || null }); }
-  function restore(doc, json) { var s = st(doc), v = JSON.parse(json); s.overrides = v.o; s.edits = v.e; doc.offset = v.f; doc.match = v.m; }
-  function commit(mutate, target) {
-    var doc = target || cur(); if (!doc) return;
-    var s = st(doc), before = snap(doc);
-    mutate(s, doc);
-    if (snap(doc) === before) return;
-    s.undo.push(before); if (s.undo.length > 300) s.undo.shift();
-    s.redo = [];
-    render();
-  }
-  function undo() { var doc = cur(); if (!doc) return; var s = st(doc); if (!s.undo.length) return; s.redo.push(snap(doc)); restore(doc, s.undo.pop()); render(); toast('Undone'); }
-  function redo() { var doc = cur(); if (!doc) return; var s = st(doc); if (!s.redo.length) return; s.undo.push(snap(doc)); restore(doc, s.redo.pop()); render(); toast('Redone'); }
-
-  function addDocs(newDocs, failed) {
-    if (newDocs.length) {
-      docs = docs.filter(function (d) { return !d.sample; });
-      newDocs.forEach(function (d) { docs.push(d); });
-      active = docs.indexOf(newDocs[0]);
-      render();
-      toast(newDocs.length === 1 ? 'Converted ' + newDocs[0].name : 'Converted ' + newDocs.length + ' files');
-    }
-    if (failed.length) toast('No subtitle timings found in ' + failed.join(', ') + '. Each subtitle needs a line like 00:00:01,000 --> 00:00:02,000.', true);
-  }
-
-  function isAudioFile(f) {
-    return /^(audio|video)\//.test(f.type || '') || /\.(mp3|m4a|aac|wav|flac|ogg|oga|opus|webm|mp4|mov|wma|aiff?)$/i.test(f.name);
-  }
-  function readFiles(list) {
-    var files = Array.prototype.slice.call(list || []);
-    var audio = files.filter(isAudioFile);
-    files = files.filter(function (f) { return !isAudioFile(f); });
-    if (audio.length) {
-      if (audio.length > 1) toast('Transcribing ' + audio[0].name + ' first. Add the others one at a time.');
-      setSource('audio');
-      audio[0].arrayBuffer().then(function (buf) { transcribe(buf, { file: audio[0].name }); }, function () { toast('Couldn’t read ' + audio[0].name, true); });
-    }
-    if (!files.length) return;
-    Promise.all(files.map(function (f) {
-      return f.arrayBuffer().then(function (buf) { return { f: f, doc: makeDoc(f.name, S.decodeBytes(buf)) }; })
-        .catch(function () { return { f: f, doc: null }; });
-    })).then(function (res) {
-      addDocs(res.filter(function (r) { return r.doc; }).map(function (r) { return r.doc; }),
-              res.filter(function (r) { return !r.doc; }).map(function (r) { return r.f.name; }));
-    });
-  }
-
-  function loadText(text, name) {
-    var d = makeDoc(name, text);
-    if (d) addDocs([d], []); else addDocs([], [name]);
-    return !!d;
-  }
-
-  /* ---------- sample (original lines, word-by-word like a transcription app writes them) ---------- */
-  function sampleSrt() {
-    var phrases = [
-      [0.6, "the harbour lights are humming low tonight,"],
-      [4.9, "and every boat is drifting home"],
-      [8.8, "I count the waves, I count the stars"],
-      [12.6, "Nobody's waiting on the shore"],
-      [16.2, "so let the tide roll in slow -motion"],
-      [20.4, "We're almost home, we're almost home"]
-    ];
-    var n = 0, out = [];
-    function t(x) { var ms = Math.round(x * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60; return [h, m, s].map(function (v) { return String(v).padStart(2, '0'); }).join(':') + ',' + String(ms % 1000).padStart(3, '0'); }
-    phrases.forEach(function (p, pi) {
-      var time = p[0];
-      p[1].split(' ').forEach(function (w, wi) {
-        if (pi === 1 && wi === 0) time += 0.1;
-        if (pi === 2 && wi === 4) time += 0.25;
-        var d = 0.22 + w.replace(/\W/g, '').length * 0.045;
-        n++; out.push(n + '\n' + t(time) + ' --> ' + t(time + d) + '\n' + w + '\n');
-        time += d + 0.02;
-      });
-    });
-    return out.join('\n');
-  }
-
-  /* ---------- rendering ---------- */
-  var ICON_UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>';
-  var ICON_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
-  var ICON_RESTORE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
-
-  function renderFiles() {
-    var ul = $('files');
-    ul.innerHTML = docs.map(function (d, i) {
-      var k = kindOf(d), n = linesOf(d).filter(function (l) { return !l.empty; }).length;
-      return '<li><button type="button" class="pick" data-i="' + i + '" aria-current="' + (i === active) + '">' +
-        '<span class="name">' + esc(d.name) + '</span>' +
-        '<span class="meta">' + (d.sample ? 'Sample · ' : '') + plural(d.cues.length, 'subtitle', 'subtitles') + ' → ' + plural(n, 'line', 'lines') + (d.match && d.match.on ? ' · matched to lyrics' : k === 'word' ? ' · word-by-word' : '') + '</span></button>' +
-        '<button type="button" class="icon-btn" data-remove="' + i + '" aria-label="Remove ' + esc(d.name) + '" title="Remove">' + ICON_X + '</button></li>';
-    }).join('');
-  }
-
-  function renderRules() {
-    $('grouping').value = rules.grouping;
-    $('gap').value = rules.gap; $('gapOut').textContent = Number(rules.gap).toFixed(2) + ' s';
-    $('maxChars').value = rules.maxChars; $('maxOut').textContent = rules.maxChars + ' ch';
-    $('capitalBreak').checked = rules.capitalBreak;
-    $('capitalize').checked = rules.capitalize;
-    $('trimPunct').checked = rules.trimPunct;
-    $('precision').value = String(rules.precision);
-    $('wordTimes').value = rules.wordTimes ? '1' : '0';
-    $('censor').checked = !!rules.censor;
-    $('censorStyle').value = rules.censorStyle === 'full' ? 'full' : 'partial';
-    $('censorStyleBox').hidden = !rules.censor;
-    var egStamp = rules.precision === 3 ? '[00:05.380]' : '[00:05.38]';
-    $('formatEg').textContent = rules.wordTimes
-      ? egStamp + ' <' + egStamp.slice(1, -1) + '>The <00:05.560>harbour <00:05.940>lights…'
-      : egStamp + ' The harbour lights…';
-    var doc = cur(), k = doc ? kindOf(doc) : rules.grouping;
-    var wordish = k === 'word' || (k === 'auto');
-    Array.prototype.forEach.call(document.querySelectorAll('.word-only'), function (el) { el.style.opacity = wordish ? '' : '.45'; el.querySelectorAll('input').forEach(function (i) { i.disabled = !wordish; }); });
-    $('groupingNote').textContent = doc
-      ? (rules.grouping === 'auto' ? 'Detected: ' + (doc.cues[0] && doc.cues[0].lineStart !== undefined
-          ? (doc.cues.length > doc.cues.filter(function (c) { return c.lineStart; }).length ? 'LRC lyrics with word times, lines kept as they are' : 'LRC lyrics, lines kept as they are')
-          : doc.detected === 'word' ? 'word-by-word file (' + S.wordsPerCueLabel(doc.cues) + ')' : 'subtitles already hold whole lines') : '')
-      : '';
-  }
-
-  function displayWords(s, line) {
-    var firstVisible = true;
-    return line.tokens.map(function (i, pos) {
-      var tok = s.tokens[i], ed = s.edits[i], txt = ed !== undefined ? ed : tok.text, gone = txt.trim() === '';
-      var shown = gone ? tok.text : txt;
-      if (!gone && rules.censor) shown = S.censorWord(shown, rules.censorStyle);
-      if (!gone && firstVisible && rules.capitalize) shown = shown.replace(/^(["“'(¿¡]*)(\p{Ll})/u, function (_, a, c) { return a + c.toUpperCase(); });
-      if (!gone) firstVisible = false;
-      var cls = 'w' + (pos === 0 ? ' first' : '') + (gone ? ' gone' : ed !== undefined ? ' edited' : '');
-      var title = pos === 0 ? clockFine(tok.start) + ' · starts this line'
-        : clockFine(tok.start) + (clickMode === 'split' ? ' · click to start a new line here' : ' · click to edit');
-      if (clickMode === 'edit') title = clockFine(tok.start) + (gone ? ' · removed, click to bring back' : ' · click to edit');
-      return '<button type="button" class="' + cls + '" data-i="' + i + '" title="' + esc(title) + '">' + esc(shown) + '</button>';
-    }).join(' ');
-  }
-
-  function renderLyricLines(lines) {
-    var html = lines.map(function (l) {
-      var chip = l.empty ? '<span></span>' : l.estimated
-        ? '<span class="chip est" title="None of these words were heard in the transcription, so this time is a guess between the lines around it. Click the time to set it, or remove the line if it isn’t sung.">Guessed</span>'
-        : l.source === 'lrclib' ? '<span class="chip lrc" title="This line wasn’t heard clearly, so its time comes from LRCLIB’s synced lyrics, lined up with your recording using the lines that were heard.">LRCLIB time</span>'
-        : l.conf < 0.5 ? '<span class="chip check" title="Only ' + Math.round(l.conf * 100) + '% of this line was heard in the transcription. Check the time.">Check</span>' : '<span></span>';
-      var act = l.empty
-        ? '<button type="button" class="icon-btn del" data-lrestore="' + l.li + '" title="Bring this line back" aria-label="Bring this line back">' + ICON_RESTORE + '</button>'
-        : '<button type="button" class="icon-btn del" data-ldel="' + l.li + '" title="Remove this line" aria-label="Remove this line">' + ICON_X + '</button>';
-      return '<li class="ln lyric' + (l.empty ? ' removed' : '') + '" data-li="' + l.li + '">' +
-        '<button type="button" class="stamp' + (l.moved ? ' moved' : '') + '" data-stamp="' + l.li + '" title="Click to change this time"' + (l.empty ? ' disabled' : '') + '>' + esc(S.formatStamp(l.start, rules.precision)) + '</button>' +
-        (l.empty ? '<div class="text words">' + esc(l.text) + '</div>'
-          : '<div class="text words" role="button" tabindex="0" data-ltext="' + l.li + '" title="Click to correct this lyric line">' + esc(l.text) + '</div>') + chip + act + '</li>';
-    }).join('');
-    var box = $('lines'), top = box.scrollTop;
-    box.innerHTML = html;
-    box.scrollTop = top;
-  }
-
-  function startStampEdit(btn, li) {
-    var doc = cur(), input = document.createElement('input');
-    input.className = 'stamp-input'; input.id = 'edit-time'; input.setAttribute('aria-label', 'Time for this line, minutes:seconds');
-    input.value = btn.textContent.replace(/^\[|\]$/g, '');
-    btn.replaceWith(input); input.focus(); input.select();
-    var done = false;
-    function finish(saveIt) {
-      if (done) return; done = true;
-      var v = parseClock(input.value);
-      if (!saveIt || isNaN(v)) { if (saveIt) toast('Use minutes:seconds, like 01:23.45', true); render(); return; }
-      commit(function (s, d) {
-        var base = Math.max(0, v - d.offset), auto = aligned(d).lines[li].start;
-        d.match.timeEdits = Object.assign({}, d.match.timeEdits);
-        if (Math.abs(base - auto) < 0.005) delete d.match.timeEdits[li]; else d.match.timeEdits[li] = Math.round(base * 1000) / 1000;
-      });
-      render();
-    }
-    input.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-    });
-    input.addEventListener('blur', function () { finish(true); });
-  }
-
-  /* lyric search */
-  var lastPrefill = '', searching = false;
-  function setStatus(msg, isErr) { var el = $('lyrStatus'); el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('err', !!isErr); }
-  function renderMatchSide(doc) {
-    var q = $('lyrQuery');
-    if (doc) {
-      var pre = queryFromName(doc.name);
-      if (!q.value || q.value === lastPrefill) { q.value = pre; }
-      lastPrefill = pre;
-    }
-    $('geniusLink').href = 'https://genius.com/search?q=' + encodeURIComponent(q.value || '');
-    var ms = $('matchState');
-    if (doc && doc.match) {
-      var a = aligned(doc);
-      ms.hidden = false;
-      ms.innerHTML = '<span><b>Lyrics:</b> ' + esc(doc.match.label) + '</span><span>' + a.found + ' of ' + a.total + ' lyric words heard (' + Math.round(fitOf(a) * 100) + '%)</span>' +
-        '<button type="button" class="link-btn" id="unmatch">Stop using these lyrics</button>';
-    } else ms.hidden = true;
-    var list = (doc && doc.results) || [];
-    $('lyrResults').innerHTML = list.map(function (r, i) {
-      var pct = Math.round(Math.min(1, r.explain != null ? r.explain : r.fit) * 100), on = doc.match && doc.match.resultId === r.id;
-      return '<li><button type="button" data-result="' + i + '" aria-current="' + !!on + '" title="Use these lyrics">' +
-        '<span class="t">' + esc(r.track) + '</span><span class="pct' + (pct >= 50 ? ' good' : '') + '">' + pct + '%</span>' +
-        '<span class="a">' + esc(r.artist) + (r.duration ? ' · ' + clock(r.duration) : '') + '</span></button></li>';
-    }).join('');
-  }
-
-  function searchLyrics(opts) {
-    var doc = cur(), q = $('lyrQuery').value.trim(), quiet = opts && opts.quiet;
-    if (!doc) { toast('Load an .srt file first', true); return Promise.resolve(); }
-    if (!q) { if (!quiet) { toast('Type the artist and song title', true); $('lyrQuery').focus(); } return Promise.resolve(); }
-    if (searching) return Promise.resolve();
-    searching = true; $('lyrGo').disabled = true; setStatus('Searching LRCLIB for “' + q + '”…');
-    return fetch('https://lrclib.net/api/search?q=' + encodeURIComponent(q))
-      .then(function (r) { if (!r.ok) throw new Error('LRCLIB answered ' + r.status); return r.json(); })
-      .then(function (list) {
-        var words = heardWords(doc), seen = {};
-        var songLen = doc.audioLen || doc.cues.reduce(function (mx, c) { return Math.max(mx, c.end); }, 0);
-        var cands = (Array.isArray(list) ? list : []).filter(function (x) { return !x.instrumental && (x.plainLyrics || x.syncedLyrics); }).slice(0, 25).map(function (x) {
-          var syn = x.syncedLyrics ? S.parseSynced(x.syncedLyrics) : null;
-          var lyr = syn ? syn.lines : S.parseLyrics(x.plainLyrics), a = S.alignLyrics(words, lyr, syn && syn.times);
-          return { id: x.id, track: x.trackName || 'Untitled', artist: x.artistName || 'Unknown artist', duration: x.duration, lyrics: lyr, times: syn ? syn.times : null,
-            explain: a.found / Math.max(1, Math.min(a.heard, a.total * 1.5)), synced: !!(syn && a.offsetToSynced != null),
-            durDiff: x.duration && songLen ? Math.abs(x.duration - songLen) : 999, words: a.total, fit: fitOf(a) };
-        }).sort(function (a, b) {
-          // 1) explains what was heard, 2) same length as the recording, 3) has timing, 4) the more complete text
-          return (Math.round(Math.min(1, b.explain) * 10) - Math.round(Math.min(1, a.explain) * 10)) ||
-            ((a.durDiff > 4) - (b.durDiff > 4)) || (b.synced - a.synced) || (b.words - a.words);
-        }).filter(function (c) {
-          var k = (c.track + '|' + c.artist).toLowerCase(); if (seen[k]) return false; seen[k] = 1; return true;
-        });
-        doc.results = cands.slice(0, 6);
-        if (!cands.length) { setStatus('LRCLIB has no lyrics for “' + q + '”. Try artist and title together, or paste the lyrics below.', true); $('lyrPasteBox').open = true; }
-        else if (cands[0].explain >= 0.35) {
-          applyMatch(doc, cands[0].track + ' – ' + cands[0].artist, cands[0].lyrics, cands[0].id, cands[0].times);
-          setStatus('Picked the closest match. Other versions are listed below.');
-          if (doc === cur()) { view = view === 'text' ? 'text' : 'lines'; }
-          if (!quiet) toast('Lined up ' + plural(cands[0].lyrics.length, 'lyric line', 'lyric lines'));
-        } else {
-          setStatus('None of these look like your recording (best ' + Math.round(cands[0].fit * 100) + '%). Pick one anyway, try another search, or paste the lyrics.', true);
-        }
-        render();
-      })
-      .catch(function (err) {
-        setStatus('Couldn’t reach LRCLIB (' + (err && err.message || 'network error') + '). Paste the lyrics below instead.', true);
-        $('lyrPasteBox').open = true;
-      })
-      .then(function () { searching = false; $('lyrGo').disabled = false; });
-  }
-
-  function renderLines(doc, lines) {
-    var s = st(doc), html = [], prevEnd = null;
-    lines.forEach(function (l, li) {
-      var startTok = s.tokens[l.tokens[0]];
-      if (prevEnd !== null && startTok.start - prevEnd > 4) html.push('<li class="gap-mark" aria-hidden="true"></li>');
-      prevEnd = s.tokens[l.tokens[l.tokens.length - 1]].end;
-      html.push('<li class="ln' + (l.empty ? ' removed' : '') + '" data-first="' + l.first + '">' +
-        '<button type="button" class="icon-btn join" data-join="' + l.first + '" title="Join with the line above" aria-label="Join with the line above"' + (li === 0 ? ' hidden' : '') + '>' + ICON_UP + '</button>' +
-        '<span class="stamp">' + esc(S.formatStamp(l.start, rules.precision)) + '</span>' +
-        '<div class="words">' + displayWords(s, l) + '</div>' +
-        (l.empty
-          ? '<button type="button" class="icon-btn del" data-restore="' + l.first + '" title="Bring this line back" aria-label="Bring this line back">' + ICON_RESTORE + '</button>'
-          : '<button type="button" class="icon-btn del" data-del="' + l.first + '" title="Remove this line" aria-label="Remove this line">' + ICON_X + '</button>') +
-        '</li>');
-    });
-    var box = $('lines'), top = box.scrollTop;
-    box.innerHTML = html.join('');
-    box.scrollTop = top;
-  }
-
-  function render() {
-    var doc = cur(), lyricOn = !!(doc && doc.match && doc.match.on);
-    renderRules();
-    renderFiles();
-    renderMatchSide(doc);
-    $('empty').hidden = !!doc;
-    $('lines').hidden = !doc || view !== 'lines';
-    $('modeBar').hidden = !doc || view !== 'lines' || lyricOn;
-    $('lyricBar').hidden = !doc || !doc.match;
-    $('srcLyrics').setAttribute('aria-pressed', String(lyricOn));
-    $('srcTrans').setAttribute('aria-pressed', String(!lyricOn));
-    if (doc && doc.match) {
-      var al = lyricOn ? linesOf(doc).filter(function (l) { return !l.empty; }) : [];
-      var flagged = al.filter(function (l) { return l.estimated || (l.source === 'heard' && l.conf < 0.5); }).length;
-      var lrcTimed = al.filter(function (l) { return l.source === 'lrclib'; }).length;
-      var guessed = al.filter(function (l) { return l.estimated; }).length;
-      var nfix = wordFixes(doc).changed;
-      $('fixWords').disabled = !nfix;
-      $('fixWords').classList.toggle('primary', !!nfix);
-      $('fixWords').classList.toggle('quiet', !nfix);
-      $('fixWords').textContent = nfix ? 'Fix ' + plural(nfix, 'misheard word', 'misheard words') : 'Words match the lyrics';
-      $('dropGuessed').hidden = !guessed;
-      $('dropGuessed').textContent = 'Remove ' + plural(guessed, 'guessed line', 'guessed lines');
-      var vocalTimed = al.filter(function (l) { return l.source === 'aligned'; }).length;
-      $('alignVocals').hidden = !(doc.engine && doc._vocals && lyricOn);
-      $('alignVocals').textContent = vocalTimed ? 'Line up again with the vocals' : 'Line up with the vocals (' + doc.engine.name.replace(' pipeline', '') + ')';
-      $('lyricHint').textContent = lyricOn
-        ? 'Lines from “' + doc.match.label + '”' + (vocalTimed ? ', ' + plural(vocalTimed, 'line', 'lines') + ' timed word by word on the isolated vocals' + (doc.engine ? ' (' + doc.engine.name + ')' : '') : ', timed from your recording') + (lrcTimed ? '; ' + plural(lrcTimed, 'line uses', 'lines use') + ' LRCLIB’s timing' : '') + '. ' + (flagged ? plural(flagged, 'line needs', 'lines need') + ' a check. ' : 'Every line has a time. ') + 'Click a time to change it.'
-        : 'Showing the transcription as heard. Switch back to use the real lyrics.';
-    }
-    var wordOnly = document.querySelectorAll('#rules .word-only');
-    Array.prototype.forEach.call(wordOnly, function (el) { if (lyricOn) { el.style.opacity = '.45'; el.querySelectorAll('input').forEach(function (i) { i.disabled = true; }); } });
-    $('textView').hidden = !doc || view !== 'text';
-    ['copy', 'save', 'undo', 'redo', 'minus', 'plus', 'offset'].forEach(function (id) { $(id).disabled = !doc; });
-    $('saveAll').hidden = docs.filter(function (d) { return !d.sample; }).length < 2;
-    $('saveAll').textContent = 'Download all (' + docs.length + ')';
-    $('tabLines').setAttribute('aria-selected', String(view === 'lines'));
-    $('tabText').setAttribute('aria-selected', String(view === 'text'));
-    $('lines').className = 'lines mode-' + clickMode;
-    $('modeSplit').setAttribute('aria-pressed', String(clickMode === 'split'));
-    $('modeEdit').setAttribute('aria-pressed', String(clickMode === 'edit'));
-    $('modeHint').textContent = clickMode === 'split' ? 'Use ↑ to join a line onto the one above.' : 'Press Enter to save. Leave it empty to remove the word.';
-    var notice = $('notice');
-    if (doc && doc.sample) { notice.hidden = false; notice.textContent = 'This is a made-up sample so you can try things out. Drop your own .srt file to replace it.'; }
-    else notice.hidden = true;
-    if (!doc) { $('docName').textContent = 'Lyric sheet'; $('stats').textContent = ''; $('offset').value = ''; scheduleSave(); return; }
-    var s = st(doc), lines = linesOf(doc), shown = lines.filter(function (l) { return !l.empty; });
-    $('docName').textContent = outName(doc);
-    $('docName').title = outName(doc);
-    if (document.activeElement !== $('offset')) $('offset').value = doc.offset.toFixed(2);
-    $('undo').disabled = !s.undo.length; $('redo').disabled = !s.redo.length;
-    var end = doc.cues.reduce(function (m, c) { return Math.max(m, c.end); }, 0);
-    var edits = Object.keys(s.overrides).length + Object.keys(s.edits).length;
-    $('stats').textContent = plural(doc.cues.length, 'subtitle', 'subtitles') + ' → ' + plural(shown.length, 'line', 'lines') + ' · ' + clock(end) + ' long' + (edits ? ' · ' + plural(edits, 'manual change', 'manual changes') : '');
-    if (view === 'lines') { if (lyricOn) renderLyricLines(lines); else renderLines(doc, lines); }
-    else $('out').value = S.toText(lines, rules);
-    scheduleSave();
-  }
-
-  /* ---------- saving & copying ---------- */
-  var downloadsCap = null;
-  if (window.claude && typeof window.claude.use === 'function') {
-    try { downloadsCap = Promise.resolve(window.claude.use('downloads')).catch(function () { return null; }); } catch (e) { downloadsCap = null; }
-  }
-  function browserDownload(name, text) {
-    var url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
-    var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-    return Promise.resolve('saved');
-  }
-  function saveText(name, text) {
-    if (!downloadsCap) return browserDownload(name, text);
-    return downloadsCap.then(function (dl) {
-      if (!dl) return browserDownload(name, text);
-      return dl.save({ filename: name, data: text }).then(function () { return 'saved'; }, function (err) {
-        var code = err && err.code;
-        if (code === 'declined') return 'declined';
-        if (code === 'rate_limited') throw new Error('Another save is waiting for your answer. Try again in a moment.');
-        if (code === 'host_unavailable') throw new Error('This app can’t save files. Open the page in a browser, or use Copy text.');
-        throw new Error('Saving isn’t available here. Use Copy text instead.');
-      });
-    });
-  }
-  function saveDoc(doc) {
-    return saveText(outName(doc), textOf(doc)).then(function (r) { if (r === 'saved') toast('Saved ' + outName(doc)); return r; });
-  }
-
-  function copyText(text) {
-    function fallback() {
-      var ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
-      document.body.appendChild(ta); ta.select(); var ok = false; try { ok = document.execCommand('copy'); } catch (e) { } ta.remove();
-      if (ok) toast('Copied ' + plural(text.trim().split('\n').length, 'line', 'lines'));
-      else { view = 'text'; render(); $('out').focus(); $('out').select(); toast('Press Ctrl+C to copy the selected text'); }
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { toast('Copied ' + plural(text.trim().split('\n').length, 'line', 'lines')); }, fallback);
-    } else fallback();
-  }
-
-  /* ---------- word editing ---------- */
-  function startEdit(btn, i) {
-    var doc = cur(), s = st(doc), tok = s.tokens[i];
-    var curText = s.edits[i] !== undefined ? s.edits[i] : tok.text;
-    var input = document.createElement('input');
-    input.className = 'w-input'; input.value = curText.trim() === '' ? tok.text : curText;
-    input.setAttribute('aria-label', 'Edit word'); input.id = 'edit-word';
-    input.style.width = Math.max(4, input.value.length + 2) + 'ch';
-    btn.replaceWith(input); input.focus(); input.select();
-    var done = false;
-    function finish(saveIt) {
-      if (done) return; done = true;
-      if (!saveIt) { render(); return; }
-      var v = input.value.replace(/\s+/g, ' ').trim();
-      commit(function (s2) { if (v === tok.text) delete s2.edits[i]; else s2.edits[i] = v; });
-      render();
-      var next = document.querySelector('.w[data-i="' + i + '"]'); if (next) next.focus();
-    }
-    input.addEventListener('input', function () { input.style.width = Math.max(4, input.value.length + 2) + 'ch'; });
-    input.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-    });
-    input.addEventListener('blur', function () { finish(true); });
-  }
-
-  /* ---------- events ---------- */
-  function startLineEdit(el, li) {
-    var doc = cur(), input = document.createElement('input');
-    input.className = 'line-input'; input.id = 'edit-line'; input.setAttribute('aria-label', 'Lyric line');
-    input.value = doc.match.lyrics[li];
-    el.replaceWith(input); input.focus();
-    var done = false;
-    function finish(saveIt) {
-      if (done) return; done = true;
-      var v = input.value.replace(/\s+/g, ' ').trim();
-      if (!saveIt || v === doc.match.lyrics[li]) { render(); return; }
-      if (!v) { commit(function (s, d) { var r = Object.assign({}, d.match.removed); r[li] = true; d.match = Object.assign({}, d.match, { removed: r }); }); toast('Line removed · Ctrl+Z to undo'); return; }
-      commit(function (s, d) { var ly = d.match.lyrics.slice(); ly[li] = v; d.match = Object.assign({}, d.match, { lyrics: ly, id: ++matchUid }); });
-    }
-    input.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-    });
-    input.addEventListener('blur', function () { finish(true); });
-  }
-  $('lines').addEventListener('keydown', function (e) {
-    var el = e.target.closest && e.target.closest('[data-ltext]');
-    if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); startLineEdit(el, +el.dataset.ltext); }
-  });
-  $('lines').addEventListener('click', function (e) {
-    var lt = e.target.closest('[data-ltext]');
-    if (lt && cur() && cur().match) { startLineEdit(lt, +lt.dataset.ltext); return; }
-    var t = e.target.closest('button'); if (!t || !cur()) return;
-    if (t.dataset.stamp !== undefined) { startStampEdit(t, +t.dataset.stamp); return; }
-    if (t.dataset.ldel !== undefined || t.dataset.lrestore !== undefined) {
-      var lk = +(t.dataset.ldel !== undefined ? t.dataset.ldel : t.dataset.lrestore), rm = t.dataset.ldel !== undefined;
-      commit(function (s, d) { var r = Object.assign({}, d.match.removed); if (rm) r[lk] = true; else delete r[lk]; d.match = Object.assign({}, d.match, { removed: r }); });
-      if (rm) toast('Line removed · Ctrl+Z to undo');
-      return;
-    }
-    if (t.dataset.join !== undefined) { var j = +t.dataset.join; commit(function (s) { s.overrides[j] = false; }); toast('Joined with the line above'); return; }
-    if (t.dataset.del !== undefined) {
-      var li = t.closest('.ln'), ids = Array.prototype.map.call(li.querySelectorAll('.w'), function (b) { return +b.dataset.i; });
-      commit(function (s) { ids.forEach(function (i) { s.edits[i] = ''; }); }); toast('Line removed · Ctrl+Z to undo'); return;
-    }
-    if (t.dataset.restore !== undefined) {
-      var li2 = t.closest('.ln'), ids2 = Array.prototype.map.call(li2.querySelectorAll('.w'), function (b) { return +b.dataset.i; });
-      commit(function (s) { ids2.forEach(function (i) { delete s.edits[i]; }); }); return;
-    }
-    if (t.classList.contains('w')) {
-      var i = +t.dataset.i;
-      if (clickMode === 'edit') { startEdit(t, i); return; }
-      if (t.classList.contains('first')) return;
-      commit(function (s) { s.overrides[i] = true; });
-      var nb = document.querySelector('.w[data-i="' + i + '"]'); if (nb) nb.focus();
-    }
-  });
-
-  $('files').addEventListener('click', function (e) {
-    var t = e.target.closest('button'); if (!t) return;
-    if (t.dataset.remove !== undefined) {
-      var r = +t.dataset.remove, name = docs[r].name;
-      docs.splice(r, 1);
-      if (active >= docs.length) active = docs.length - 1; else if (r < active) active--;
-      render(); toast('Removed ' + name); return;
-    }
-    if (t.dataset.i !== undefined) { active = +t.dataset.i; render(); }
-  });
-
-  $('lyrSearch').addEventListener('submit', function (e) { e.preventDefault(); searchLyrics(); });
-  $('lyrQuery').addEventListener('input', function () { $('geniusLink').href = 'https://genius.com/search?q=' + encodeURIComponent($('lyrQuery').value); });
-  $('lyrPasteGo').addEventListener('click', function () {
-    var doc = cur(); if (!doc) { toast('Load an .srt file first', true); return; }
-    var syn = S.parseSynced($('lyrPaste').value);
-    var lyr = syn ? syn.lines : S.parseLyrics($('lyrPaste').value);
-    if (!lyr.length) { toast('Paste the song lyrics first', true); return; }
-    var a = applyMatch(doc, syn ? 'pasted synced lyrics' : 'pasted lyrics', lyr, null, syn && syn.times);
-    $('lyrPasteBox').open = false; $('lyrPaste').value = '';
-    var fit = fitOf(a);
-    if (fit < 0.3) toast('Only ' + Math.round(fit * 100) + '% of these lyric words were heard. Are they for this song?', true);
-    else toast('Lined up ' + plural(lyr.length, 'lyric line', 'lyric lines'));
-    setStatus('');
-  });
-  $('lyrResults').addEventListener('click', function (e) {
-    var b = e.target.closest('button[data-result]'), doc = cur(); if (!b || !doc || !doc.results) return;
-    var r = doc.results[+b.dataset.result];
-    applyMatch(doc, r.track + ' – ' + r.artist, r.lyrics, r.id, r.times);
-    toast('Using ' + r.track + ' – ' + r.artist);
-  });
-  $('matchState').addEventListener('click', function (e) {
-    if (e.target.id !== 'unmatch') return;
-    commit(function (s, d) { d.match = null; });
-    toast('Back to the transcription · Ctrl+Z to undo');
-  });
-  $('srcLyrics').addEventListener('click', function () { commit(function (s, d) { if (d.match) d.match = Object.assign({}, d.match, { on: true }); }); });
-  $('srcTrans').addEventListener('click', function () { commit(function (s, d) { if (d.match) d.match = Object.assign({}, d.match, { on: false }); }); });
-
-  $('file').addEventListener('change', function (e) { readFiles(e.target.files); e.target.value = ''; });
-  $('pasteGo').addEventListener('click', function () {
-    var v = $('pasteText').value;
-    if (!v.trim()) { toast('Paste some subtitle text first', true); return; }
-    if (loadText(v, 'Pasted subtitles.srt')) { $('pasteText').value = ''; $('pasteBox').open = false; }
-  });
-  document.addEventListener('paste', function (e) {
-    var tag = (e.target && e.target.tagName) || '';
-    if (/INPUT|TEXTAREA/.test(tag)) return;
-    var text = e.clipboardData && e.clipboardData.getData('text');
-    if (text && text.indexOf('-->') !== -1) { e.preventDefault(); loadText(text, 'Pasted subtitles.srt'); }
-  });
-
-  var dragDepth = 0;
-  function hasFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') !== -1; }
-  window.addEventListener('dragenter', function (e) { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; $('overlay').hidden = false; });
-  window.addEventListener('dragover', function (e) { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
-  window.addEventListener('dragleave', function (e) { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('overlay').hidden = true; });
-  window.addEventListener('drop', function (e) { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; $('overlay').hidden = true; readFiles(e.dataTransfer.files); });
-
-  function setRule(k, v) { rules[k] = v; save('rules', rules); render(); }
-  $('grouping').addEventListener('change', function (e) { setRule('grouping', e.target.value); });
-  $('gap').addEventListener('input', function (e) { setRule('gap', +e.target.value); });
-  $('maxChars').addEventListener('input', function (e) { setRule('maxChars', +e.target.value); });
-  $('capitalBreak').addEventListener('change', function (e) { setRule('capitalBreak', e.target.checked); });
-  $('capitalize').addEventListener('change', function (e) { setRule('capitalize', e.target.checked); });
-  $('trimPunct').addEventListener('change', function (e) { setRule('trimPunct', e.target.checked); });
-  $('precision').addEventListener('change', function (e) { setRule('precision', +e.target.value); });
-  $('wordTimes').addEventListener('change', function (e) { setRule('wordTimes', e.target.value === '1'); });
-  $('censor').addEventListener('change', function (e) { setRule('censor', e.target.checked); toast(e.target.checked ? 'Curse words censored' : 'Curse words shown'); });
-  $('censorStyle').addEventListener('change', function (e) { setRule('censorStyle', e.target.value); });
-  $('resetRules').addEventListener('click', function () { rules = Object.assign({}, DEFAULT_RULES); save('rules', rules); render(); toast('Default rules restored'); });
-
-  function shift(by) { commit(function (s, doc) { doc.offset = Math.round((doc.offset + by) * 1000) / 1000; }); }
-  $('minus').addEventListener('click', function () { shift(-0.5); });
-  $('plus').addEventListener('click', function () { shift(0.5); });
-  $('offset').addEventListener('change', function (e) {
-    var v = parseFloat(String(e.target.value).replace(',', '.'));
-    if (isNaN(v)) { render(); return; }
-    commit(function (s, doc) { doc.offset = Math.round(v * 1000) / 1000; });
-  });
-  $('undo').addEventListener('click', undo);
-  $('redo').addEventListener('click', redo);
-  $('tabLines').addEventListener('click', function () { view = 'lines'; render(); });
-  $('tabText').addEventListener('click', function () { view = 'text'; render(); });
-  $('modeSplit').addEventListener('click', function () { clickMode = 'split'; render(); });
-  $('modeEdit').addEventListener('click', function () { clickMode = 'edit'; render(); });
-
-  $('copy').addEventListener('click', function () { var d = cur(); if (d) copyText(textOf(d)); });
-  $('save').addEventListener('click', function () {
-    var d = cur(); if (!d) return;
-    saveDoc(d).catch(function (err) { toast(err.message, true); });
-  });
-  $('saveAll').addEventListener('click', function () {
-    var list = docs.filter(function (d) { return !d.sample; }), i = 0;
-    (function next() {
-      if (i >= list.length) return;
-      saveDoc(list[i++]).then(function (r) { if (r !== 'declined') setTimeout(next, 350); }, function (err) { toast(err.message, true); });
-    })();
-  });
-
-  document.addEventListener('keydown', function (e) {
-    var tag = (e.target && e.target.tagName) || '';
-    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
-    var mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
-    else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
-  });
-
-  $('fixWords').addEventListener('click', function () {
-    var doc = cur(); if (!doc || !doc.match) return;
-    var fx = wordFixes(doc), n = fx.changed;
-    if (!n) return;
-    commit(function (s, d) {
-      Object.keys(fx.byToken).forEach(function (i) {
-        var v = fx.byToken[i];
-        if (v === s.tokens[i].text) delete s.edits[i]; else s.edits[i] = v;
-      });
-      d.match = Object.assign({}, d.match, { on: false });
-    });
-    clickMode = 'split'; view = 'lines'; render();
-    toast('Fixed ' + plural(n, 'word', 'words') + ' to match the lyrics · Ctrl+Z to undo');
-  });
-  $('alignVocals').addEventListener('click', function () {
-    var doc = cur(); if (!doc || !doc.engine || !doc.match) return;
-    if (job) { toast('Already working on a song. Wait for it to finish.', true); return; }
-    job = { title: doc.name.replace(/\.srt$/i, ''), steps: ['Line up'], step: 0, pct: 0, detail: 'Lining up the real lyrics with the vocals', live: '' };
-    jobUI();
-    var mine = job;
-    forceAlign(doc, { onProgress: function (p) { if (job === mine && p.total) jobUI({ pct: p.done / p.total, detail: 'Lining up every lyric word on the vocals · line ' + p.done + ' of ' + p.total }); } })
-      .then(function (n) {
-        if (job !== mine) return;
-        endJob(); render();
-        toast(n ? plural(n, 'line', 'lines') + ' timed word by word on the vocals · Ctrl+Z to undo' : 'No lines could be found in the vocals');
-      }).catch(function (err) {
-        if (job !== mine) return;
-        endJob(); toast(err && err.message ? err.message : 'Lining up failed', true);
-      });
-  });
-  $('dropGuessed').addEventListener('click', function () {
-    var doc = cur(); if (!doc || !doc.match) return;
-    var ids = linesOf(doc).filter(function (l) { return l.estimated && !l.empty; }).map(function (l) { return l.li; });
-    commit(function (s, d) { var r = Object.assign({}, d.match.removed); ids.forEach(function (i) { r[i] = true; }); d.match = Object.assign({}, d.match, { removed: r }); });
-    toast('Removed ' + plural(ids.length, 'line', 'lines') + ' · Ctrl+Z to undo');
-  });
-
-  /* ---------- where the words come from: YouTube, a song file, or subtitles ---------- */
-  var source = load('source', 'yt');
-  function setSource(s) {
-    source = s; save('source', s);
-    [['yt', 'tabYt', 'paneYt'], ['audio', 'tabAudio', 'paneAudio'], ['sub', 'tabSub', 'paneSub']].forEach(function (x) {
-      $(x[1]).setAttribute('aria-selected', String(x[0] === s));
-      $(x[2]).hidden = x[0] !== s;
-    });
-    $('whisperBox').hidden = s === 'sub';
-  }
-  // Only look for the helper once someone uses the YouTube box (browsers may ask before a site reaches this computer).
-  $('ytUrl').addEventListener('focus', function () { if (helperOk === null) checkHelper(); });
-  $('tabYt').addEventListener('click', function () { setSource('yt'); });
-  $('tabAudio').addEventListener('click', function () { setSource('audio'); });
-  $('tabSub').addEventListener('click', function () { setSource('sub'); });
-  $('audioFile').addEventListener('change', function (e) { readFiles(e.target.files); e.target.value = ''; });
-  document.addEventListener('click', function (e) {
-    var b = e.target.closest && e.target.closest('[data-copy]'); if (!b) return;
-    var text = $(b.dataset.copy).textContent;
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast('Command copied'); }, function () { toast('Select the command and copy it', true); });
-  });
-
-  /* ---------- Whisper models ---------- */
-  var hw = { gpu: false, f16: false, checked: false };
-  var SEP_MB = { elysy: 166, lrcgen: 67 }, ALIGN_MB = 189;   // download sizes, MB (used by modelNote at startup)
-  var MODELS = [
-    { key: 'tiny', name: 'Tiny', blurb: 'fastest, rough on singing', repo: 'whisper-tiny', en: true, mb: { cpu: 41, gpu16: 62, gpu: 120 } },
-    { key: 'base', name: 'Base', blurb: 'fast, decent', repo: 'whisper-base', en: true, mb: { cpu: 77, gpu16: 110, gpu: 206 } },
-    { key: 'small', name: 'Small', blurb: 'good balance', repo: 'whisper-small', en: true, mb: { cpu: 249, gpu16: 322, gpu: 586 } },
-    { key: 'medium', name: 'Medium', blurb: 'accurate, slow', repo: 'whisper-medium', en: true, gpuOnly: true, mb: { gpu16: 517, gpu: 680 } },
-    { key: 'turbo', name: 'Large v3 Turbo', blurb: 'best for singing', repo: 'whisper-large-v3-turbo', en: false, gpuOnly: true, mb: { gpu16: 564, gpu: 760 } },
-    // Vocals first, like ELYSY and LRCGen: isolate the singing, let Whisper listen to it, then line up the
-    // real lyrics word by word with wav2vec2 (WhisperX's method). Everything runs in the browser.
-    { key: 'elysy', name: 'ELYSY pipeline', short: 'ELYSY · Demucs vocals', engine: 'elysy', sep: 'Demucs v4',
-      blurb: 'ELYSY’s method: Demucs v4 isolates the vocals, Whisper listens to them, then every word of the real lyrics is lined up on the vocals' },
-    { key: 'lrcgen', name: 'LRCGen pipeline', short: 'LRCGen · UVR vocals', engine: 'lrcgen', sep: 'UVR MDX-Net',
-      blurb: 'LRCGen’s method: UVR MDX-Net isolates the vocals, Whisper listens to them, then every word of the real lyrics is lined up on the vocals' }
-  ];
-  function modelByKey(key) { return MODELS.filter(function (x) { return x.key === key; })[0] || null; }
-  function modelPlan(key, lang) {
-    var m = MODELS.filter(function (x) { return x.key === key && !x.engine; })[0] || MODELS[1];
-    if (m.gpuOnly && !hw.gpu) m = MODELS[1];
-    var big = m.gpuOnly, id = 'onnx-community/' + m.repo + (lang === 'en' && m.en ? '.en' : '') + '_timestamped';
-    var device = hw.gpu ? 'webgpu' : 'wasm', dtype, mb;
-    if (!hw.gpu) { dtype = { encoder_model: 'q8', decoder_model_merged: 'q8' }; mb = m.mb.cpu; }
-    else if (hw.f16) { dtype = big ? { encoder_model: 'q4f16', decoder_model_merged: 'q4f16' } : { encoder_model: 'fp16', decoder_model_merged: 'q4f16' }; mb = m.mb.gpu16; }
-    else { dtype = big ? { encoder_model: 'q4', decoder_model_merged: 'q4' } : { encoder_model: 'fp32', decoder_model_merged: 'q4' }; mb = m.mb.gpu; }
-    return { model: m, id: id, device: device, dtype: dtype, mb: mb };
-  }
-  function renderModels() {
-    var best = hw.f16 ? 'turbo' : hw.gpu ? 'small' : 'base';
-    var sel = $('model'), want = load('model', best);
-    sel.innerHTML = '<optgroup label="Whisper only">' + MODELS.filter(function (m) { return !m.engine && (hw.gpu || !m.gpuOnly); }).map(function (m) {
-      var p = modelPlan(m.key, $('lang').value);
-      return '<option value="' + m.key + '">' + esc(m.name) + ' · ' + (p.mb >= 1000 ? (p.mb / 1000).toFixed(1) + ' GB' : p.mb + ' MB') + '</option>';
-    }).join('') + '</optgroup><optgroup label="Vocals first, then every word lined up">' +
-      MODELS.filter(function (m) { return m.engine; }).map(function (m) { return '<option value="' + m.key + '">' + esc(m.short) + '</option>'; }).join('') + '</optgroup>';
-    sel.value = want; if (sel.selectedIndex < 0) sel.value = best;
-    modelNote();
-  }
-  function modelNote() {
-    var m = MODELS.filter(function (x) { return x.key === $('model').value; })[0];
-    var what = m ? m.name + ': ' + m.blurb + '. ' : '';
-    if (m && m.engine) {
-      var wp = modelPlan(bestWhisperKey(), $('lang').value), mb = SEP_MB[m.engine] + ALIGN_MB + wp.mb;
-      $('modelNote').textContent = m.blurb + '. Uses Whisper ' + wp.model.name + '. Downloads about ' + (mb >= 1000 ? (mb / 1000).toFixed(1) + ' GB' : mb + ' MB') + ' once, then it’s saved in this browser. '
-        + (!hw.checked ? '' : hw.gpu ? 'Runs on your graphics card.' : 'No WebGPU here, so it runs on the processor and takes several minutes per song.')
-        + ($('lang').value !== 'en' ? ' Word-by-word lining up is for English songs.' : '');
-      return;
-    }
-    $('modelNote').textContent = !hw.checked ? 'Checking your graphics card…'
-      : hw.gpu ? what + 'Runs on your graphics card (WebGPU). Downloads once, then it’s cached.'
-      : what + 'No WebGPU here, so it runs on the processor: expect a few minutes per song. Chrome or Edge with a graphics card is much faster.';
-  }
-  $('lang').value = load('lang', 'en');
-  $('model').addEventListener('change', function () {
-    save('model', $('model').value); modelNote();
-  });
-  $('lang').addEventListener('change', function () { save('lang', $('lang').value); renderModels(); });
-  var hwReady = (navigator.gpu ? Promise.race([navigator.gpu.requestAdapter().then(function (a) {
-    return a ? { gpu: true, f16: a.features.has('shader-f16') } : { gpu: false, f16: false };
-  }), new Promise(function (r) { setTimeout(function () { r({ gpu: false, f16: false }); }, 4000); })])
-    .catch(function () { return { gpu: false, f16: false }; }) : Promise.resolve({ gpu: false, f16: false }))
-    .then(function (h) { hw = { gpu: h.gpu, f16: h.f16, checked: true }; renderModels(); });
-  renderModels();
-
-  /* ---------- the job card ---------- */
-  var job = null, worker = null;
-  var STEPS = { yt: ['Get audio', 'Load model', 'Listen', 'Find lyrics'], file: ['Read audio', 'Load model', 'Listen', 'Find lyrics'] };
-  function jobUI(patch) {
-    if (!job) return;
-    Object.assign(job, patch || {});
-    $('job').hidden = false;
-    $('jobTitle').textContent = job.title;
-    $('jobSteps').innerHTML = job.steps.map(function (s, i) { return '<li class="' + (i < job.step ? 'ok' : i === job.step ? 'now' : '') + '">' + esc(s) + '</li>'; }).join('');
-    var meter = $('jobMeter');
-    meter.classList.toggle('busy', job.pct == null);
-    $('jobBar').style.width = job.pct == null ? '' : Math.round(job.pct * 100) + '%';
-    if (job.pct != null) meter.setAttribute('aria-valuenow', String(Math.round(job.pct * 100))); else meter.removeAttribute('aria-valuenow');
-    $('jobDetail').textContent = job.detail || '';
-    $('jobLive').textContent = job.live || '';
-  }
-  function endJob() { job = null; $('job').hidden = true; }
-  $('jobCancel').addEventListener('click', function () {
-    if (!job) return;
-    if (job.abort) job.abort.abort();
-    if (worker) { worker.terminate(); worker = null; }
-    endJob(); toast('Stopped');
-  });
-  function fmtMB(b) { return (b / 1e6).toFixed(b > 1e8 ? 0 : 1) + ' MB'; }
-
-  /* ---------- audio → 16 kHz mono ---------- */
-  function decodeAudio(buf) {
-    var AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC || !window.OfflineAudioContext) return Promise.reject(new Error('This browser can’t decode audio.'));
-    var ctx = new AC();
-    return new Promise(function (res, rej) { ctx.decodeAudioData(buf, res, rej); })
-      .then(function (ab) {
-        try { ctx.close(); } catch (e) { }
-        var off = new OfflineAudioContext(1, Math.max(1, Math.ceil(ab.duration * 16000)), 16000);
-        var src = off.createBufferSource(); src.buffer = ab; src.connect(off.destination); src.start();
-        return off.startRendering();
-      }, function () { try { ctx.close(); } catch (e) { } throw new Error('That file couldn’t be played as audio. Try MP3, M4A or WAV.'); })
-      .then(function (rb) { return rb.getChannelData(0); });
-  }
-
-  function cleanSongTitle(t) {
-    return String(t || '').replace(/\.(mp3|m4a|aac|wav|flac|ogg|oga|opus|webm|mp4|mov)$/i, '')
-      .replace(/\s*[\(\[][^\)\]]*(official|video|audio|lyric|visuali[sz]er|hd|4k|remaster|music|mv|explicit)[^\)\]]*[\)\]]/ig, '')
-      .replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
-  }
-
-  /* ---------- Whisper run ---------- */
-  var SUFFIX = { fp32: '', fp16: '_fp16', q8: '_quantized', q4: '_q4', q4f16: '_q4f16' };
-  // Models live in the browser's private file system (see whisper-worker.js); a ".ok" marker means complete.
-  function isCached(plan) {
-    if (!navigator.storage || !navigator.storage.getDirectory) return Promise.resolve(false);
-    var base = 'https://huggingface.co/' + plan.id + '/resolve/main/onnx/';
-    var names = [base + 'encoder_model' + SUFFIX[plan.dtype.encoder_model] + '.onnx', base + 'decoder_model_merged' + SUFFIX[plan.dtype.decoder_model_merged] + '.onnx']
-      .map(function (u) { return u.replace(/^https?:\/\//, '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-180) + '.ok'; });
-    return navigator.storage.getDirectory()
-      .then(function (root) { return root.getDirectoryHandle('models', { create: true }); })
-      .then(function (dir) { return Promise.all(names.map(function (n) { return dir.getFileHandle(n); })); })
-      .then(function () { return true; }, function () { return false; });
-  }
-  function runWhisper(audio, plan, lang) {
-    // Ask the browser to keep downloaded models instead of clearing them under storage pressure.
-    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { }
-    return isCached(plan).then(function (cached) { return runWhisperNow(audio, plan, lang, cached); });
-  }
-  function runWhisperNow(audio, plan, lang, cached) {
-    return new Promise(function (resolve, reject) {
-      if (!worker) {
-        try { worker = new Worker('whisper-worker.js', { type: 'module' }); }
-        catch (e) { reject(new Error('This browser can’t run the speech model here. Open the site in Chrome, Edge or Firefox.')); return; }
-      }
-      var words = [], started = performance.now();
-      worker.onmessage = function (e) {
-        var m = e.data || {};
-        if (m.type === 'download') {
-          if (m.total > 0) jobUI({ pct: Math.min(1, m.loaded / m.total), detail: 'Downloading the ' + plan.model.name + ' model · ' + fmtMB(m.loaded) + ' of ' + fmtMB(m.total) + ' (only the first time)' });
-        } else if (m.type === 'status' && m.stage === 'model') {
-          jobUI({ pct: null, detail: 'Starting the ' + plan.model.name + ' model' + (plan.device === 'webgpu' ? ' on your graphics card' : '') + (cached ? ' (saved in this browser)' : '') });
-        } else if (m.type === 'status' && m.stage === 'transcribe') {
-          jobUI({ step: 2, pct: 0, detail: 'Listening to ' + clock(audio.length / 16000) + ' of audio with ' + plan.model.name + (plan.device === 'webgpu' ? ' on your graphics card' : ' on your processor') });
-          started = performance.now();
-        } else if (m.type === 'window') {
-          words = words.concat(m.words);
-          var done = (m.index + 1) / m.count, el = (performance.now() - started) / 1000;
-          var left = done > 0.05 ? Math.max(0, el / done - el) : null;
-          jobUI({ pct: done, live: words.slice(-24).map(function (w) { return rules.censor ? S.censorWord(w.text, rules.censorStyle) : w.text; }).join(' '),
-            detail: 'Listening · ' + Math.round(done * 100) + '%' + (left != null ? ' · about ' + (left < 60 ? Math.ceil(left) + ' s' : Math.ceil(left / 60) + ' min') + ' left' : '') });
-        } else if (m.type === 'done') { resolve(m.words); }
-        else if (m.type === 'error') { reject(new Error(m.message)); }
-      };
-      worker.onerror = function (e) { reject(new Error(e.message || 'The speech model stopped unexpectedly.')); };
-      var copy = new Float32Array(audio);   // keep the original for a CPU retry
-      worker.postMessage({ type: 'run', model: plan.id, device: plan.device, dtype: plan.dtype, audio: copy, language: lang === 'auto' || /\.en_/.test(plan.id) ? null : lang }, [copy.buffer]);
-    });
-  }
-
-  /* ---------- ELYSY / LRCGen pipelines — all in the browser ----------
-   * 1. isolate the vocals (Demucs v4 for ELYSY, UVR MDX-Net for LRCGen) in separator-worker.js
-   * 2. Whisper listens to the vocals only
-   * 3. the real lyrics are found and matched (LRCLIB or pasted)
-   * 4. wav2vec2 forced alignment places every lyric word on the vocals (WhisperX's method)
-   */
-  function bestWhisperKey() { return hw.f16 ? 'turbo' : hw.gpu ? 'small' : 'base'; }
-
-  // Stereo 44.1 kHz for the separators.
-  function decodeStereo(buf) {
-    var AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC || !window.OfflineAudioContext) return Promise.reject(new Error('This browser can’t decode audio.'));
-    var ctx = new AC();
-    return new Promise(function (res, rej) { ctx.decodeAudioData(buf, res, rej); })
-      .then(function (ab) {
-        try { ctx.close(); } catch (e) { }
-        var off = new OfflineAudioContext(2, Math.max(1, Math.ceil(ab.duration * 44100)), 44100);
-        var src = off.createBufferSource(); src.buffer = ab; src.connect(off.destination); src.start();
-        return off.startRendering();
-      }, function () { try { ctx.close(); } catch (e) { } throw new Error('That file couldn’t be played as audio. Try MP3, M4A or WAV.'); })
-      .then(function (rb) { return { left: rb.getChannelData(0).slice(), right: rb.getChannelData(rb.numberOfChannels > 1 ? 1 : 0).slice(), duration: rb.duration }; });
-  }
-  // Mono 44.1 kHz vocals → 16 kHz for Whisper and the aligner.
-  function to16k(mono44) {
-    var off = new OfflineAudioContext(1, Math.max(1, Math.ceil(mono44.length / 44100 * 16000)), 16000);
-    var b = off.createBuffer(1, mono44.length, 44100); b.copyToChannel(mono44, 0);
-    var src = off.createBufferSource(); src.buffer = b; src.connect(off.destination); src.start();
-    return off.startRendering().then(function (rb) { return rb.getChannelData(0).slice(); });
-  }
-
-  var sepWorker = null;
-  function isolateVocals(engine, left, right, onMsg) {
-    return new Promise(function (resolve, reject) {
-      if (!sepWorker) {
-        try { sepWorker = new Worker('separator-worker.js', { type: 'module' }); }
-        catch (e) { reject(new Error('This browser can’t run the vocal model. Open the site in Chrome, Edge or Firefox.')); return; }
-      }
-      sepWorker.onmessage = function (e) {
-        var m = e.data || {};
-        if (m.type === 'done') resolve(m);
-        else if (m.type === 'error') reject(new Error(m.message));
-        else onMsg(m);
-      };
-      sepWorker.onerror = function (e) { reject(new Error(e.message || 'The vocal model stopped unexpectedly.')); };
-      sepWorker.postMessage({ type: 'run', engine: engine, left: left, right: right, preferGpu: hw.gpu }, [left.buffer, right.buffer]);
-    });
-  }
-
-  function alignInWorker(vocals16, lines, onProgress) {
-    return new Promise(function (resolve, reject) {
-      if (!worker) {
-        try { worker = new Worker('whisper-worker.js', { type: 'module' }); }
-        catch (e) { reject(new Error('This browser can’t run the word aligner.')); return; }
-      }
-      worker.onmessage = function (e) {
-        var m = e.data || {};
-        if (m.type === 'aligned') resolve(m.lines);
-        else if (m.type === 'error') reject(new Error(m.message));
-        else if (m.type === 'download') onProgress({ download: m });
-        else if (m.type === 'align-progress') onProgress({ done: m.done, total: m.total });
-      };
-      worker.onerror = function (e) { reject(new Error(e.message || 'The word aligner stopped unexpectedly.')); };
-      worker.postMessage({ type: 'align', audio: vocals16, lines: lines, gpu: hw.f16 });
-    });
-  }
-
-  function lyricsKey(lyrics) {
-    var s = lyrics.join('\n'), h = 0;
-    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-    return lyrics.length + ':' + h;
-  }
-
-  // The doc made from a list of heard words (shared by every pipeline).
-  function docFromWords(title, words) {
-    var stem = title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Song', name = stem + '.srt', n2 = 2;
-    while (docs.some(function (d) { return d.name === name; })) name = stem + ' (' + (n2++) + ').srt';
-    var doc = makeDoc(name, S.wordsToSrt(words));
-    if (!doc) throw new Error('No singing or speech was heard in that audio.');
-    docs = docs.filter(function (d) { return !d.sample; });
-    docs.push(doc); active = docs.length - 1; view = 'lines';
-    return doc;
-  }
-
-  /**
-   * Forced alignment of the real lyric lines on the isolated vocals. Each line is searched for in a
-   * window from just before its current time to just after the next line starts.
-   */
-  function forceAlign(doc, opts) {
-    opts = opts || {};
-    if (!doc.engine || !doc.match) return Promise.resolve(0);
-    if (!doc._vocals) return Promise.reject(new Error('Add the song again to line it up: the isolated vocals aren’t kept after a reload.'));
-    if (doc.engine.language && doc.engine.language !== 'en') return Promise.resolve(0);   // the word aligner is English-only
-    var A = aligned(doc), te = doc.match.timeEdits || {}, removed = doc.match.removed || {};
-    var bases = A.lines.map(function (L, li) { return te[li] !== undefined ? te[li] : L.start; });
-    var lines = A.lines.map(function (L, li) {
-      if (removed[li]) return { text: '', start: 0, end: 0 };
-      var nx = null;
-      for (var k = li + 1; k < A.lines.length; k++) if (!removed[k]) { nx = bases[k]; break; }
-      var s = Math.max(0, bases[li] - 0.6), e = nx != null && nx > bases[li] ? nx + 0.4 : bases[li] + 0.6 * Math.max(1, L.words) + 2;
-      return { text: doc.match.lyrics[li], start: s, end: Math.max(e, s + 1) };
-    });
-    var onProgress = opts.onProgress || function () { };
-    function accept(res, into) {
-      (res || []).forEach(function (ws, li) {
-        if (!ws || !ws.length) return;
-        var scored = ws.filter(function (w) { return typeof w.score === 'number'; });
-        var avg = scored.length ? scored.reduce(function (a, w) { return a + w.score; }, 0) / scored.length : 1;
-        if (avg < 0.15) return;                                 // the aligner couldn't find this line in the vocals
-        into[li] = ws.map(function (w) { return { text: w.text, start: w.start, end: w.end }; });
-      });
-      return into;
-    }
-    // Keep the longest run of aligned lines that stay in order: each line must start after the
-    // previous kept line's last word starts. A line that breaks the order was put on the wrong
-    // sound (short lines like "Ever" can latch onto a similar word nearby), so it's dropped
-    // instead of dragging its neighbours along.
-    function inOrder(forced) {
-      var order = Object.keys(forced).map(Number).sort(function (x, y) { return x - y; });
-      var n = order.length, best = [], prev = [];
-      for (var j = 0; j < n; j++) {
-        best[j] = 1; prev[j] = -1;
-        var B = forced[order[j]];
-        for (var i = 0; i < j; i++) {
-          var A = forced[order[i]];
-          if (B[0].start >= A[A.length - 1].start - 0.05 && best[i] + 1 > best[j]) { best[j] = best[i] + 1; prev[j] = i; }
-        }
-      }
-      var end = -1;
-      for (var k = 0; k < n; k++) if (end < 0 || best[k] >= best[end]) end = k;
-      var kept = {};
-      for (var q = end; q >= 0; q = prev[q]) kept[order[q]] = forced[order[q]];
-      return kept;
-    }
-    var duration = doc._vocals.length / 16000;
-    return alignInWorker(doc._vocals, lines, onProgress).then(function (res) {
-      var forced = accept(res, {});
-      // A line Whisper clearly heard on the vocals is a strong anchor: if the aligner put it more than a
-      // second away, it latched onto the wrong spot. Look again around where Whisper heard it.
-      // Compare word by word, not just the first word: Whisper often stretches a line's first word back
-      // over the pause before it, so the median difference of the heard words is the fair test.
-      A.lines.forEach(function (L, li) {
-        var fw = forced[li], wt = L.wordTimes || [];
-        if (!fw || L.source !== 'heard' || te[li] !== undefined || fw.length !== wt.length) return;
-        var d = [];
-        wt.forEach(function (w, i) { if (w.heard) d.push(fw[i].start - w.start); });
-        if (d.length < 2) return;
-        d.sort(function (x, y) { return x - y; });
-        if (Math.abs(d[Math.floor(d.length / 2)]) > 1) delete forced[li];
-      });
-      forced = inOrder(forced);
-      // Second look: lines that were dropped or not found get re-aligned in the gap between
-      // their kept neighbours, where there's nothing else for them to latch onto.
-      var retry = lines.map(function (ln, li) {
-        if (forced[li] || !ln.text) return { text: '', start: 0, end: 0 };
-        var p = -1, nx = -1;
-        for (var k = li - 1; k >= 0; k--) if (forced[k]) { p = k; break; }
-        for (k = li + 1; k < lines.length; k++) if (forced[k]) { nx = k; break; }
-        var s = p >= 0 ? forced[p][forced[p].length - 1].end : Math.max(0, ln.start);
-        var e = nx >= 0 ? forced[nx][0].start : Math.min(duration, ln.end + 2);
-        var H = A.lines[li], hw = (H.wordTimes || []).filter(function (w) { return w.heard; });
-        if (H.source === 'heard' && hw.length >= 2 && te[li] === undefined) {      // narrow to where Whisper heard it
-          s = Math.max(s, hw[0].start - 0.8); e = Math.min(e, hw[hw.length - 1].end + 0.8);
-        }
-        return e - s >= 0.3 ? { text: ln.text, start: s, end: e } : { text: '', start: 0, end: 0 };
-      });
-      if (!retry.some(function (r) { return r.text; })) return forced;
-      return alignInWorker(doc._vocals, retry, onProgress).then(function (res2) {
-        return inOrder(accept(res2, Object.assign({}, forced)));
-      });
-    }).then(function (forced) {
-      var n = Object.keys(forced).length;
-      // Final tidy: no word may run past the start of the next aligned line.
-      var order = Object.keys(forced).map(Number).sort(function (x, y) { return x - y; });
-      order.forEach(function (li, idx) {
-        if (idx + 1 >= order.length) return;
-        var nextStart = forced[order[idx + 1]][0].start, ws = forced[li], cap = nextStart - 0.03;
-        for (var w = ws.length - 1; w >= 0; w--) {
-          if (ws[w].start > cap) ws[w].start = cap;
-          if (ws[w].end > nextStart) ws[w].end = nextStart;
-          cap = ws[w].start - 0.02;
-        }
-      });
-      commit(function (s, d) { d.match = Object.assign({}, d.match, { forced: { key: lyricsKey(d.match.lyrics), lines: forced } }); }, doc);
-      return n;
-    });
-  }
-
-  function transcribeWithEngine(buf, meta, title, lang, m) {
-    var steps = [meta.fromYt ? 'Get audio' : 'Read audio', 'Isolate vocals', 'Listen', 'Find lyrics', 'Line up'];
-    job = { title: title, steps: steps, step: meta.fromYt ? 1 : 0, pct: null, detail: 'Reading the audio', live: '' };
-    jobUI();
-    var mine = job, live = function () { return job === mine; }, vocals16 = null, plan = null, duration = 0;
-    Promise.all([decodeStereo(buf), hwReady]).then(function (r) {
-      if (!live()) throw new Error('cancelled');
-      duration = r[0].duration;
-      if (duration < 2) throw new Error('That audio is too short to transcribe.');
-      jobUI({ step: 1, pct: null, detail: 'Loading the ' + m.sep + ' vocal model' });
-      var started = 0;
-      return isolateVocals(m.engine, r[0].left, r[0].right, function (msg) {
-        if (msg.type === 'download' && msg.total) jobUI({ pct: msg.loaded / msg.total, detail: 'Downloading the ' + m.sep + ' vocal model · ' + fmtMB(msg.loaded) + ' of ' + fmtMB(msg.total) + ' (only the first time)' });
-        else if (msg.type === 'status' && msg.stage === 'model') jobUI({ pct: null, detail: 'Starting the ' + m.sep + ' vocal model' });
-        else if (msg.type === 'status' && msg.stage === 'separate') { started = performance.now(); jobUI({ pct: 0, detail: 'Isolating the vocals with ' + m.sep + (msg.device === 'webgpu' ? ' on your graphics card' : ' on your processor (this takes a while)') }); }
-        else if (msg.type === 'progress') {
-          var done = msg.done / msg.total, el = (performance.now() - started) / 1000, left = done > 0.05 ? Math.max(0, el / done - el) : null;
-          jobUI({ pct: done, detail: 'Isolating the vocals · ' + Math.round(done * 100) + '%' + (left != null ? ' · about ' + (left < 60 ? Math.ceil(left) + ' s' : Math.ceil(left / 60) + ' min') + ' left' : '') });
-        }
-      });
-    }).then(function (res) {
-      if (!live()) throw new Error('cancelled');
-      return to16k(res.vocals);
-    }).then(function (v16) {
-      if (!live()) throw new Error('cancelled');
-      vocals16 = v16;
-      plan = modelPlan(bestWhisperKey(), lang);
-      jobUI({ step: 2, pct: null, detail: 'Loading Whisper ' + plan.model.name + ' to listen to the vocals' });
-      return runWhisper(new Float32Array(v16), plan, lang);
-    }).then(function (words) {
-      if (!live()) return;
-      if (!words.length) throw new Error('No singing was heard in the isolated vocals.');
-      var doc = docFromWords(title, words);
-      doc.whisper = m.name + ' + Whisper ' + plan.model.name; doc.audioLen = duration;
-      doc.engine = { key: m.engine, name: m.name, language: lang === 'auto' ? null : lang };
-      doc._vocals = vocals16;
-      var query = meta.artist && meta.track ? meta.artist + ' ' + meta.track : title;
-      $('lyrQuery').value = query; lastPrefill = query;
-      jobUI({ step: 3, pct: null, detail: 'Looking up the lyrics for “' + query + '”', live: '' });
-      render();
-      return searchLyrics({ quiet: true }).then(function () {
-        if (!doc.match || !live()) return null;
-        if (lang !== 'en') { toast('Word-by-word lining up works for English songs; this one keeps Whisper’s timing.'); return 0; }
-        jobUI({ step: 4, pct: 0, detail: 'Lining up every lyric word on the vocals' });
-        return forceAlign(doc, { onProgress: function (p) {
-          if (p.download && p.download.total) jobUI({ pct: p.download.loaded / p.download.total, detail: 'Downloading the word aligner · ' + fmtMB(p.download.loaded) + ' of ' + fmtMB(p.download.total) + ' (only the first time)' });
-          else if (p.total) jobUI({ pct: p.done / p.total, detail: 'Lining up every lyric word on the vocals · line ' + p.done + ' of ' + p.total });
-        } });
-      }).then(function (n) {
-        endJob(); render();
-        toast(doc.match ? (n ? 'Done: ' + plural(n, 'line', 'lines') + ' timed word by word on the vocals' : 'Done: lyrics matched') : 'Done: ' + plural(words.length, 'word', 'words') + ' heard');
-      });
-    }).catch(function (err) {
-      if (!live() || (err && err.message === 'cancelled')) return;
-      endJob();
-      toast(err && err.message ? err.message : m.name + ' failed', true);
-    });
-  }
-
-  function transcribe(buf, meta) {
-    if (job) { toast('Already working on a song. Cancel it first to start another.', true); return; }
-    var title = meta.track ? meta.track : cleanSongTitle(meta.title || meta.file || 'Song');
-    var lang = $('lang').value, plan;
-    var eng = modelByKey($('model').value);
-    if (eng && eng.engine) { transcribeWithEngine(buf, meta, title, lang, eng); return; }
-    job = { title: title, steps: meta.fromYt ? STEPS.yt : STEPS.file, step: meta.fromYt ? 1 : 0, pct: null, detail: meta.fromYt ? 'Got the audio' : 'Reading the audio', live: '' };
-    jobUI();
-    var audio;
-    Promise.all([decodeAudio(buf), hwReady]).then(function (r) {
-      audio = r[0];
-      plan = modelPlan($('model').value, lang);   // after the graphics-card check has finished
-      if (!job) throw new Error('cancelled');
-      if (audio.length / 16000 < 2) throw new Error('That audio is too short to transcribe.');
-      jobUI({ step: 1, pct: null, detail: 'Loading the ' + plan.model.name + ' model' });
-      return runWhisper(audio, plan, lang).catch(function (err) {
-        if (!job || plan.device !== 'webgpu' || !/webgpu|gpu|adapter|device|shader|buffer|memory/i.test(String(err && err.message))) throw err;
-        // Some graphics cards fail on WebGPU; the processor always works.
-        if (worker) { worker.terminate(); worker = null; }
-        hw.gpu = false; renderModels();
-        plan = modelPlan(plan.model.gpuOnly ? 'base' : plan.model.key, lang);
-        toast('Your graphics card couldn’t run it, so switching to the processor', true);
-        jobUI({ step: 1, pct: null, detail: 'Loading the ' + plan.model.name + ' model for the processor' });
-        return runWhisper(audio, plan, lang);
-      });
-    }).then(function (words) {
-      if (!job) return;
-      if (!words.length) throw new Error('No singing or speech was heard in that audio.');
-      var stem = title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Song', name = stem + '.srt', n2 = 2;
-      while (docs.some(function (d) { return d.name === name; })) name = stem + ' (' + (n2++) + ').srt';
-      var doc = makeDoc(name, S.wordsToSrt(words));
-      if (!doc) throw new Error('No singing or speech was heard in that audio.');
-      doc.whisper = plan.model.name;
-      doc.audioLen = audio.length / 16000;
-      docs = docs.filter(function (d) { return !d.sample; });
-      docs.push(doc); active = docs.length - 1; view = 'lines';
-      var query = meta.artist && meta.track ? meta.artist + ' ' + meta.track : title;
-      $('lyrQuery').value = query; lastPrefill = query;
-      jobUI({ step: 3, pct: null, detail: 'Looking up the lyrics for “' + query + '”', live: '' });
-      render();
-      return searchLyrics({ quiet: true }).then(function () {
-        endJob(); render();
-        toast(doc.match ? 'Done: words heard, lyrics matched' : 'Done: ' + plural(words.length, 'word', 'words') + ' heard');
-      });
-    }).catch(function (err) {
-      if (!job || (err && err.message === 'cancelled')) return;
-      endJob();
-      toast(err && err.message ? err.message : 'Transcription failed', true);
-    });
-  }
-
-  /* ---------- YouTube helper ---------- */
-  // Opened from the helper itself (http://127.0.0.1:47823)? Then it's the same address and nothing can block it.
-  var ON_HELPER = !!document.querySelector('meta[name="wlf-helper"]') || (location.port === '47823' && /^(127\.0\.0\.1|localhost)$/.test(location.hostname));
-  var HELPER = ON_HELPER ? location.origin : 'http://127.0.0.1:47823';
-  var helperOk = null;
-  function checkHelper() {
-    var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 1800);
-    return fetch(HELPER + '/status', { signal: ctl.signal, cache: 'no-store' })
-      .then(function (r) { return r.json(); })
-      .then(function (j) { helperOk = !!(j && (j.helper === 'whisper-lyric-fetcher' || j.helper === 'srt-lyric-converter')); }, function () { helperOk = false; })
-      .then(function () {
-        clearTimeout(t);
-        var st = $('helperState');
-        st.className = 'helper-state ' + (helperOk ? 'on' : 'off');
-        $('helperText').textContent = helperOk ? 'YouTube helper is running' : 'Can’t reach the YouTube helper.';
-        $('helperOpen').hidden = helperOk || ON_HELPER;
-        if (!helperOk && !load('helperSeen', false)) { $('helperHow').open = true; save('helperSeen', true); }
-        return helperOk;
-      });
-  }
-  function isYoutube(u) {
-    try { var h = new URL(u).hostname.replace(/^www\.|^m\./, ''); return h === 'youtube.com' || h === 'music.youtube.com' || h === 'youtu.be'; } catch (e) { return false; }
-  }
-  $('ytUrl').addEventListener('input', function () {
-    var u = $('ytUrl').value.trim();
-    $('cmdYt').textContent = 'yt-dlp -f "bestaudio[ext=m4a]/bestaudio" -o "%(title)s.%(ext)s" "' + (u || 'LINK') + '"';
-  });
-  $('ytForm').addEventListener('submit', function (e) {
-    e.preventDefault();
-    var url = $('ytUrl').value.trim();
-    if (!isYoutube(url)) { toast('Paste a youtube.com, music.youtube.com or youtu.be link', true); $('ytUrl').focus(); return; }
-    if (job) { toast('Already working on a song. Cancel it first to start another.', true); return; }
-    $('ytUrl').dispatchEvent(new Event('input'));
-    checkHelper().then(function (ok) {
-      if (!ok) {
-        $('helperHow').open = true;
-        toast(ON_HELPER ? 'The YouTube helper stopped. Start it again, then press Get lyrics.'
-          : 'Start the YouTube helper and use the page it opens, or download the audio with the command shown and drop the file here.', true);
-        return;
-      }
-      var abort = new AbortController();
-      job = { title: 'YouTube audio', steps: STEPS.yt, step: 0, pct: null, detail: 'Downloading the audio on your computer…', live: '', abort: abort };
-      jobUI();
-      fetch(HELPER + '/audio?url=' + encodeURIComponent(url), { signal: abort.signal }).then(function (r) {
-        if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || 'The helper couldn’t get that video (' + r.status + ').'); });
-        var dec = function (h) { try { return decodeURIComponent(r.headers.get(h) || ''); } catch (e2) { return ''; } };
-        var meta = { fromYt: true, title: dec('X-Title'), track: dec('X-Track'), artist: dec('X-Artist'), ext: /webm/.test(r.headers.get('Content-Type') || '') ? 'webm' : 'm4a' };
-        var total = +r.headers.get('Content-Length') || 0, got = 0, chunks = [];
-        jobUI({ title: meta.track || cleanSongTitle(meta.title) || 'YouTube audio' });
-        var reader = r.body && r.body.getReader ? r.body.getReader() : null;
-        if (!reader) return r.arrayBuffer().then(function (b) { return { buf: b, meta: meta }; });
-        return (function pump() {
-          return reader.read().then(function (x) {
-            if (x.done) {
-              var out = new Uint8Array(got), o = 0; chunks.forEach(function (c) { out.set(c, o); o += c.length; });
-              return { buf: out.buffer, meta: meta };
-            }
-            chunks.push(x.value); got += x.value.length;
-            if (total) jobUI({ pct: got / total, detail: 'Receiving audio · ' + fmtMB(got) + ' of ' + fmtMB(total) });
-            return pump();
-          });
-        })();
-      }).then(function (res) {
-        if (!job) return;
-        job = null;                              // hand over to the transcription job
-        transcribe(res.buf, res.meta);
-      }).catch(function (err) {
-        if (!job) return;
-        endJob();
-        if (err && err.name === 'AbortError') return;
-        toast(err && err.message ? err.message : 'Couldn’t reach the YouTube helper', true);
-        checkHelper();
-      });
-    });
-  });
-
-  /* ---------- .srt downloads ---------- */
-  function srtLines(doc) { return S.toSrt(linesOf(doc)); }
-  function srtWords(doc) {
-    if (doc.match && doc.match.on) {
-      // The real lyric words, each with its sung time (heard words) or an evenly spread one.
-      var out = [];
-      linesOf(doc).forEach(function (l) {
-        if (l.empty) return;
-        l.wordTimes.forEach(function (w) { out.push({ text: rules.censor ? S.censorWord(w.text, rules.censorStyle) : w.text, start: w.start + l.shift + doc.offset, end: w.end + l.shift + doc.offset }); });
-      });
-      return S.toSrt(out);
-    }
-    var fx = {};
-    return S.toSrt(heardWords(doc).map(function (w) {
-      var tx = fx[w.i] !== undefined ? fx[w.i] : w.text;
-      return { text: rules.censor ? S.censorWord(tx, rules.censorStyle) : tx, start: w.start + doc.offset, end: w.end + doc.offset };
-    }));
-  }
-  function srtName(doc, kind) { return doc.name.replace(/\.(srt|vtt|sbv|txt)$/i, '') + (kind === 'words' ? ' (words).srt' : ' (lines).srt'); }
-  function saveSrt(kind) {
-    var d = cur(); $('srtMenu').open = false; if (!d) return;
-    var name = srtName(d, kind);
-    saveText(name, kind === 'words' ? srtWords(d) : srtLines(d))
-      .then(function (r) { if (r === 'saved') toast('Saved ' + name); }, function (err) { toast(err.message, true); });
-  }
-  $('saveSrtLines').addEventListener('click', function () { saveSrt('lines'); });
-  $('saveSrtWords').addEventListener('click', function () { saveSrt('words'); });
-  document.addEventListener('click', function (e) { if (!e.target.closest('#srtMenu')) $('srtMenu').open = false; });
-
-  /* ---------- keep work across reloads (this browser only) ---------- */
-  var saveTimer = null;
-  function scheduleSave() {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () {
-      var real = docs.filter(function (d) { return !d.sample; });
-      var data = {
-        active: Math.max(0, real.indexOf(cur())),
-        docs: real.map(function (d) {
-          var kinds = {};
-          Object.keys(d.byKind).forEach(function (k) { kinds[k] = { o: d.byKind[k].overrides, e: d.byKind[k].edits }; });
-          return { name: d.name, raw: d.raw, offset: d.offset, kinds: kinds, match: d.match, audioLen: d.audioLen || null, engine: d.engine || null };
-        })
-      };
-      try { localStorage.setItem(KEY + '.session', JSON.stringify(data)); }
-      catch (e) { try { localStorage.removeItem(KEY + '.session'); } catch (e2) { } }
-    }, 400);
-  }
-  function restoreSession() {
-    var data = load('session', null);
-    if (!data || !Array.isArray(data.docs) || !data.docs.length) return false;
-    data.docs.forEach(function (sd) {
-      var d = makeDoc(sd.name, sd.raw); if (!d) return;
-      d.offset = +sd.offset || 0;
-      d.audioLen = +sd.audioLen || null;
-      d.engine = sd.engine && sd.engine.key ? sd.engine : null;
-      d.match = sd.match || null;
-      if (d.match) d.match.id = ++matchUid;
-      Object.keys(sd.kinds || {}).forEach(function (k) {
-        if (k !== 'word' && k !== 'cue') return;
-        d.byKind[k] = { kind: k, tokens: S.buildTokens(d.cues, k), overrides: sd.kinds[k].o || {}, edits: sd.kinds[k].e || {}, undo: [], redo: [] };
-      });
-      docs.push(d);
-    });
-    if (!docs.length) return false;
-    active = Math.min(docs.length - 1, Math.max(0, data.active | 0));
-    return true;
-  }
-
-  /* ---------- start ---------- */
-  setSource(source);
-  if (!restoreSession()) {
-    docs = [makeDoc('Sample - Harbour Lights.srt', sampleSrt(), true)]; active = 0;
-  }
-  render();
-})();
-</script>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">/*ICONS*/</svg>
+<script>/*APP*/</script>
+</body>
+</html>

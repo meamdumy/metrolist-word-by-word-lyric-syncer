@@ -1,7 +1,11 @@
-// Minimal tests for src/core.js. Run: node test.js
-require('./src/core.js');
-const S = globalThis.SRTCore;
-const assert = require('assert');
+// Reading, grouping, matching, writing. Run: npm test
+import test from 'node:test';
+import assert from 'node:assert';
+import * as core from '../src/core.js';
+import { convert } from '../src/rows.js';
+const S = { ...core, convert };
+
+test('core', () => {
 
 function wordSrt(words) {
   const t = (x) => {
@@ -95,4 +99,4 @@ assert.strictEqual(S.convert(cursed, {}), '[00:01.00] <00:01.00>Nobody <00:01.30
 assert.strictEqual(S.toSrt([{ start: 1, end: 2.5, text: 'a' }, { start: 2, end: 3, text: 'b' }]),
   '1\n00:00:01,000 --> 00:00:02,000\na\n\n2\n00:00:02,000 --> 00:00:03,000\nb\n');
 
-console.log('All tests passed');
+});

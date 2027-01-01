@@ -1,4 +1,14 @@
 .local/
 .claude/
-dist/
 node_modules/
+playwright-report/
+test-results/
+shots/
+*.apk
+*.p12
+android/.gradle/
+android/**/build/
+android/app/src/main/jniLibs/
+__pycache__/
+clip.wav
+say.wav

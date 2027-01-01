@@ -1,0 +1,243 @@
+/* The queue of songs being worked on: get the sound, (take the music away), listen, find the lyrics, time the words.
+ * Cancelling stops the workers outright, and they're shut down soon after the last song, so nothing keeps using
+ * the graphics card or memory. */
+import * as C from '../core.js';
+import * as R from '../rows.js';
+import { emit, say, app, size } from './base.js';
+import { prefs } from './prefs.js';
+import { hw, hwReady, noGpu, choice, plan, bestModel, engineOf, learnSpeed } from './device.js';
+import { makeDoc, addDoc, commit, loadSound, persist } from './store.js';
+import { find, rank, nameParts } from './lyrics.js';
+import { fetchAudio } from './youtube.js';
+
+export const jobs = [];
+const HZ = 16000;
+class Stopped extends Error {}
+
+/* ---------- workers ---------- */
+const workers = {}, files = { hear: 'whisper-worker.js', split: 'separator-worker.js' };
+let idle = 0;
+function stopWorkers() { for (const k in workers) { workers[k].terminate(); delete workers[k]; } }
+function ask(which, msg, move, signal, heardBack) {
+  return new Promise((res, rej) => {
+    if (signal.aborted) { rej(new Stopped()); return; }
+    clearTimeout(idle);
+    let w = workers[which];
+    if (!w) {
+      try { w = workers[which] = new Worker(files[which], { type: 'module' }); }
+      catch { rej(new Error('This browser can’t run the listening models. Use an up-to-date Chrome, Edge, Firefox or Safari.')); return; }
+    }
+    const off = () => signal.removeEventListener('abort', stop);
+    const stop = () => { w.terminate(); delete workers[which]; off(); rej(new Stopped()); };
+    signal.addEventListener('abort', stop);
+    w.onmessage = ({ data: m }) => {
+      if (m.type === 'done' || m.type === 'aligned') { off(); res(m); }
+      else if (m.type === 'error') { off(); rej(new Error(m.message)); }
+      else heardBack(m);
+    };
+    w.onerror = (e) => { e.preventDefault(); w.terminate(); delete workers[which]; off(); rej(new Error(e.message || (navigator.onLine ? 'The listening model stopped. This device may be out of memory: try a smaller model.' : 'You’re offline, and the listening tools aren’t on this device yet.'))); };
+    w.postMessage(msg, move || []);
+  });
+}
+
+/* ---------- sound ---------- */
+/** Decode straight to the rate that's needed: on a phone this is a tenth of the memory of decoding in full first. */
+export async function decode(blob, rate) {
+  const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!Ctx) throw new Error('This browser can’t read sound files.');
+  const buf = await blob.arrayBuffer();
+  try { return await new Ctx(2, 1, rate).decodeAudioData(buf); }
+  catch { throw new Error('This browser can’t play that file. MP3, M4A and WAV work everywhere.'); }
+}
+function mono(ab) {
+  const a = ab.getChannelData(0); if (ab.numberOfChannels < 2) return a.slice();
+  const b = ab.getChannelData(1), out = new Float32Array(a.length);
+  for (let i = 0; i < a.length; i++) out[i] = (a[i] + b[i]) / 2;
+  return out;
+}
+export function peaksOf(x, n = 600) {
+  const out = new Uint8Array(n), step = x.length / n; let top = 1e-4;
+  const raw = Array.from({ length: n }, (_, i) => { let m = 0; for (let k = Math.floor(i * step), e = Math.floor((i + 1) * step), s = Math.max(1, (e - k) >> 9); k < e; k += s) m = Math.max(m, Math.abs(x[k])); top = Math.max(top, m); return m; });
+  raw.forEach((m, i) => { out[i] = Math.round(255 * Math.sqrt(m / top)); });
+  return out;
+}
+async function to16k(x, from) {
+  const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext, c = new Ctx(1, Math.max(1, Math.ceil(x.length / from * HZ)), HZ);
+  const b = c.createBuffer(1, x.length, from); b.copyToChannel(x, 0);
+  const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start();
+  return (await c.startRendering()).getChannelData(0).slice();
+}
+
+/* ---------- the steps ---------- */
+function left(done, began) {
+  if (done < 0.06) return '';
+  const s = (performance.now() - began) / 1000 * (1 / done - 1);
+  return `, about ${s < 60 ? Math.max(1, Math.ceil(s)) + ' s' : Math.ceil(s / 60) + ' min'} left`;
+}
+const fetching = (what, m) => ({ pct: m.total ? m.loaded / m.total : null, detail: m.total ? `Getting ${what}: ${size(m.loaded / 1e6)} of ${size(m.total / 1e6)}. Only needed once.` : `Getting ${what}` });
+const gpuTrouble = (e) => hw.gpu && !(e instanceof Stopped) && /gpu|adapter|device|shader|buffer|memory|alloc|lost/i.test(String(e && e.message));
+
+async function listen(job, audio) {
+  const go = async (p) => {
+    let words = [], began = performance.now();
+    const m = await ask('hear', { type: 'run', model: p.id, device: p.device, dtype: p.dtype, audio, language: prefs.lang === 'auto' || /\.en_/.test(p.id) ? null : prefs.lang, gentle: prefs.gentle }, null, job.ctl.signal, (m) => {
+      if (m.type === 'download') job.show(fetching(`the ${p.model.name} model`, m));
+      else if (m.stage === 'model') job.show({ pct: null, detail: `Starting ${p.model.name}` });
+      else if (m.stage === 'transcribe') { began = performance.now(); job.show({ pct: 0, detail: 'Listening' }); }
+      else if (m.type === 'window') {
+        words = words.concat(m.words); const d = (m.index + 1) / m.count;
+        job.show({ pct: d, detail: `Listening: ${Math.round(d * 100)}%${left(d, began)}`, live: words.slice(-22).map((w) => (prefs.censor ? C.censorWord(w.text, prefs.censorStyle) : w.text)).join(' ') });
+      }
+    });
+    return m.words;
+  };
+  const p = job.eng ? plan(bestModel(), prefs.lang) : choice().plan;
+  try { return { words: await go(p), name: p.model.name }; }
+  catch (e) {
+    if (!gpuTrouble(e)) throw e;
+    stopWorkers(); noGpu(); job.show({ pct: null, detail: 'The graphics card couldn’t run it. Using the processor instead.' });
+    const q = plan(p.model.gpu ? 'base' : p.model.key, prefs.lang);
+    return { words: await go(q), name: q.model.name };
+  }
+}
+async function voiceOnly(job, blob, eng) {
+  const ab = await decode(blob, 44100), L = ab.getChannelData(0).slice(), R2 = ab.getChannelData(ab.numberOfChannels > 1 ? 1 : 0).slice();
+  let began = 0;
+  const m = await ask('split', { type: 'run', engine: eng.key, left: L, right: R2, preferGpu: hw.gpu, gentle: prefs.gentle }, [L.buffer, R2.buffer], job.ctl.signal, (m) => {
+    if (m.type === 'download') job.show(fetching(`the ${eng.sep} voice model`, m));
+    else if (m.stage === 'model') job.show({ pct: null, detail: `Starting ${eng.sep}` });
+    else if (m.stage === 'separate') { began = performance.now(); job.show({ pct: 0, detail: 'Taking the music away' }); }
+    else if (m.type === 'progress') { const d = m.done / m.total; job.show({ pct: d, detail: `Taking the music away: ${Math.round(d * 100)}%${left(d, began)}` }); }
+  });
+  if (workers.split) { workers.split.terminate(); delete workers.split; }          // free its memory before Whisper starts
+  return to16k(m.vocals, 44100);
+}
+const english = (lang) => !lang || lang === 'en';
+async function timeWords(job, doc, audio) {
+  const before = doc.state.lyrics ? 'lyrics' : 'heard';
+  const res = await R.alignRows(doc.state[before], audio.length / HZ, async (lines) => {
+    const m = await ask('hear', { type: 'align', audio, lines: lines.map((l) => ({ ...l, start: l.start, end: l.end })), gpu: hw.f16, gentle: prefs.gentle }, null, job.ctl.signal, (m) => {
+      if (m.type === 'download') job.show(fetching('the word timer', m));
+      else if (m.type === 'align-progress') job.show({ pct: m.done / m.total, detail: `Timing every word: line ${m.done} of ${m.total}` });
+    });
+    return m.lines;
+  });
+  if (res.count) commit(doc, { [before]: res.rows });
+  return res.count;
+}
+
+/** Use these lyrics for this song. heard words → times. */
+export function useLyrics(doc, c) {
+  const a = C.alignLyrics(R.heardWords(doc.state.heard), c.lines, c.times && c.times.length === c.lines.length ? c.times : null);
+  const found = a.found / Math.max(1, Math.min(a.heard || a.total, a.total));
+  commit(doc, { lyrics: R.fitBetween(R.rowsFromAligned(a.lines)), on: 'lyrics', found, match: { label: c.label || `${c.title} by ${c.artist}`, id: c.id || null, lines: c.lines, times: c.times || null } });
+  return found;
+}
+export async function lookUp(doc, query, signal) {
+  doc.results = rank(await find(query, signal), R.heardWords(doc.state.heard), doc.length).slice(0, 6);
+  const top = doc.results[0];
+  if (top && top.fit >= 0.35) {
+    useLyrics(doc, top);
+    if (!doc.artist) doc.artist = top.artist;
+    emit('doc', doc); persist(doc);
+    return top;
+  }
+  emit('doc', doc);
+  return null;
+}
+
+async function song(job) {
+  const began = performance.now(), sig = job.ctl.signal;
+  let blob = job.blob, meta = job.meta || nameParts(job.title);
+  if (job.url) {
+    job.show({ step: 0, pct: null, detail: 'Getting the sound from YouTube' });
+    const got = await fetchAudio(job.url, sig, (g, t) => job.show({ pct: t ? g / t : null, detail: t ? `Getting the sound: ${size(g / 1e6)} of ${size(t / 1e6)}` : 'Getting the sound' }));
+    blob = got.blob; meta = got.track ? { title: got.track, artist: got.artist } : { ...nameParts(got.title) };
+    if (!meta.artist) meta.artist = got.artist.replace(/ - Topic$/, '');
+    job.show({ title: meta.title });
+  }
+  job.show({ step: 0, pct: null, detail: 'Opening the sound' });
+  await hwReady;
+  const ab = await decode(blob, HZ), mix = mono(ab), length = ab.duration;
+  if (length < 2) throw new Error('That’s too short to have lyrics.');
+  const peaks = peaksOf(mix);
+  let voice = null;
+  if (job.eng) { job.show({ step: 1, pct: null, detail: 'Opening the voice model' }); voice = await voiceOnly(job, blob, job.eng); }
+  job.show({ step: job.eng ? 2 : 1, pct: null, detail: 'Opening the listening model' });
+  const { words, name } = await listen(job, voice || mix);
+  if (sig.aborted) throw new Stopped();
+  if (!words.length) throw new Error('No singing was heard in that song.');
+  const cues = C.parseSubtitles(C.wordsToSrt(words));
+  const doc = makeDoc({ cues, kind: 'word', title: meta.title, artist: meta.artist, length, peaks, audio: blob, vocals: voice, lang: prefs.lang, how: job.eng ? `${job.eng.name} with ${name}` : name });
+  addDoc(doc);
+  job.doc = doc;
+  job.show({ step: job.steps.length - (job.eng ? 2 : 1), pct: null, detail: `Looking for “${meta.title}”`, live: '' });
+  try { await lookUp(doc, `${meta.artist} ${meta.title}`.trim(), sig); if (!doc.state.match && meta.artist) await lookUp(doc, meta.title, sig); }
+  catch (e) { if (sig.aborted) throw new Stopped(); job.warn = e.message; }
+  if (job.eng && english(prefs.lang) && doc.state.lyrics) {
+    job.show({ step: job.steps.length - 1, pct: 0, detail: 'Timing every word' });
+    await timeWords(job, doc, voice);
+  }
+  doc.undo = []; emit('doc', doc);
+  learnSpeed(job.key, (performance.now() - began) / 1000 - (job.fetched || 0), length);
+}
+/** Time the words of a song that already has lyrics, against its sound. */
+async function timing(job) {
+  const doc = job.doc, blob = await loadSound(doc);
+  if (!blob) throw new Error('Add the song first.');
+  await hwReady;
+  let audio = doc.vocals;
+  if (!audio && job.eng) { job.show({ step: 0, pct: null, detail: 'Opening the voice model' }); audio = doc.vocals = await voiceOnly(job, blob, job.eng); persist(doc, true); }
+  if (!audio) audio = mono(await decode(blob, HZ));
+  job.show({ step: job.steps.length - 1, pct: null, detail: 'Opening the word timer' });
+  job.count = await timeWords(job, doc, audio);
+}
+
+/* ---------- queue ---------- */
+let busy = false, lock = null, seq = 0;
+function add(job) {
+  Object.assign(job, { id: ++seq, state: 'waiting', step: 0, pct: null, detail: '', live: '', ctl: new AbortController(), show(p) { if (job.state !== 'working') return; Object.assign(job, p); emit('job', job); } });
+  jobs.push(job); emit('jobs'); next();
+  return job;
+}
+export function addSong({ blob, title, url }) {
+  const eng = engineOf(prefs.model);
+  return add({ kind: 'song', blob, url, title: title ? nameParts(title).title : 'YouTube song', meta: title ? nameParts(title) : null, eng, key: choice().key,
+    steps: [url ? 'Get the sound' : 'Open', ...(eng ? ['Take the music away'] : []), 'Listen', 'Find the lyrics', ...(eng ? ['Time every word'] : [])] });
+}
+export function timeDoc(doc) {
+  if (jobs.some((j) => j.doc === doc)) { say('This song is already being timed.'); return; }
+  const eng = doc.vocals ? null : engineOf(prefs.model) || (hw.gpu ? engineOf('lrcgen') : null);
+  add({ kind: 'time', doc, title: doc.title, eng, key: 'time', steps: [...(eng ? ['Take the music away'] : []), 'Time every word'] });
+}
+export function cancel(job) {
+  job.ctl.abort();
+  const i = jobs.indexOf(job);
+  if (job.state === 'waiting' && i >= 0) { jobs.splice(i, 1); emit('jobs'); }
+}
+async function next() {
+  if (busy) return;
+  const job = jobs.find((j) => j.state === 'waiting');
+  if (!job) { clearTimeout(idle); idle = setTimeout(stopWorkers, 12000); return; }
+  busy = true; job.state = 'working'; emit('jobs'); stayAwake(true);
+  try {
+    await (job.kind === 'song' ? song(job) : timing(job));
+    job.state = 'done';
+  } catch (e) {
+    job.state = job.ctl.signal.aborted ? 'stopped' : 'failed'; job.error = e.message;
+    stopWorkers();
+  }
+  jobs.splice(jobs.indexOf(job), 1); busy = false; stayAwake(false);
+  emit('jobs'); emit('finished', job);
+  next();
+}
+async function stayAwake(yes) {                 // phones would otherwise sleep and pause the work
+  try {
+    if (app && app.keepAwake) app.keepAwake(yes);
+    if (yes && navigator.wakeLock) lock = await navigator.wakeLock.request('screen');
+    else if (lock) { await lock.release(); lock = null; }
+  } catch { /* not allowed right now */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && busy) stayAwake(true); });
+addEventListener('beforeunload', (e) => { if (busy) e.preventDefault(); });
+export const working = () => jobs.find((j) => j.state === 'working') || null;

@@ -1,0 +1,203 @@
+// What a person does with the page, in real browsers.
+import { test as base, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+const SRT = [['we', 1, 1.2], ['sale', 1.2, 1.5], ['the', 1.5, 1.7], ['silva', 1.7, 2.1], ['sea', 2.1, 2.5], ['nobody', 3.4, 3.8], ['cares', 3.8, 4.2]]
+  .map(([w, s, e], i) => `${i + 1}\n00:00:0${s.toFixed(3).replace('.', ',')} --> 00:00:0${e.toFixed(3).replace('.', ',')}\n${w}\n`).join('\n');
+const LYRICS = [{ id: 7, trackName: 'Silver Sea', artistName: 'The Testers', duration: 6, syncedLyrics: '[00:01.00] We sail the silver sea\n[00:03.40] Nobody cares', plainLyrics: '' }];
+
+const test = base.extend({
+  page: async ({ page }, use) => {
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route('https://lrclib.net/**', (r) => r.fulfill({ json: /nothing/.test(r.request().url()) ? [] : LYRICS, headers: { 'access-control-allow-origin': '*' } }));
+    await use(page);
+    expect(errors, 'no errors on the page').toEqual([]);
+  },
+});
+const openFile = async (page, name = 'The Testers - Silver Sea.srt', text = SRT) => {
+  await page.goto('/');
+  await page.locator('#files').setInputFiles({ name, mimeType: 'application/x-subrip', buffer: Buffer.from(text) });
+  await expect(page.locator('#song')).toBeVisible();
+};
+const sheet = (page) => page.locator('#sheet .ln p').allInnerTexts().then((l) => l.map((x) => x.replace(/\s+/g, ' ').trim()));
+const fits = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+test('home says what it is for and fits the screen', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Word-by-word lyrics for Metrolist');
+  await expect(page.locator('#usingText')).toContainText('Listens with');
+  expect(await fits(page)).toBe(true);
+});
+
+test('sample plays and words fill in', async ({ page }) => {
+  await page.goto('/#sample');
+  await expect(page.locator('.ln')).toHaveCount(6);
+  await expect.poll(() => page.locator('#audio').getAttribute('src')).toBeTruthy();
+  await page.locator('.at').nth(1).click();
+  await expect(page.locator('#sheet')).toHaveClass(/playing/);
+  await expect(page.locator('.ln').nth(1)).toHaveClass(/now/);
+  await expect.poll(() => page.locator('.ln').nth(1).locator('.w.sung').count(), { timeout: 8000 }).toBeGreaterThan(1);
+  await page.locator('#play').click();
+  await expect(page.locator('#sheet')).not.toHaveClass(/playing/);
+});
+
+test('fix, retime, split and join words, with undo', async ({ page }) => {
+  await openFile(page);
+  expect(await sheet(page)).toEqual(['We sale the silva sea', 'Nobody cares']);
+  await page.locator('.w', { hasText: 'sale' }).click();
+  await page.locator('#popText').fill('sail'); await page.locator('#popText').press('Enter');
+  expect((await sheet(page))[0]).toBe('We sail the silva sea');
+  await page.locator('.w', { hasText: 'silva' }).click();
+  await page.getByRole('button', { name: 'Later by 0.05 seconds' }).click();
+  await expect(page.locator('#popTime')).toHaveValue('0:01.75');
+  await page.getByRole('button', { name: 'Start a new line here' }).click();
+  expect(await sheet(page)).toEqual(['We sail the', 'Silva sea', 'Nobody cares']);
+  await page.locator('.more').nth(1).click();
+  await page.getByRole('button', { name: 'Join to the line above' }).click();
+  expect(await sheet(page)).toHaveLength(2);
+  for (let i = 0; i < 4; i++) await page.locator('#undo').click();
+  expect((await sheet(page))[0]).toBe('We sale the silva sea');
+  await expect(page.locator('#undo')).toBeDisabled();
+});
+
+test('the text for Metrolist has a time on every word', async ({ page }) => {
+  await openFile(page);
+  await page.locator('#views [data-view=file]').click();
+  const want = '[00:01.00] <00:01.00>We <00:01.200>sale <00:01.500>the <00:01.700>silva <00:02.100>sea\n[00:03.40] <00:03.40>Nobody <00:03.800>cares\n';
+  await expect(page.locator('#file')).toHaveValue(want);
+});
+
+test('copy for Metrolist', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium lets a test read the clipboard');
+  await openFile(page);
+  await page.locator('#copy').click();
+  await expect(page.locator('.toast')).toContainText('In Metrolist');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('[00:01.00] <00:01.00>We <00:01.200>sale');
+});
+
+test('real lyrics: find, use, fix misheard words', async ({ page, isMobile }) => {
+  await openFile(page);
+  if (isMobile) await page.locator('#openAdjust').click();
+  await page.getByRole('button', { name: 'Find', exact: true }).click();
+  await expect(page.locator('#matchNote')).toContainText('Silver Sea by The Testers');
+  if (isMobile) await page.locator('#closeAdjust').click();
+  expect(await sheet(page)).toEqual(['We sail the silver sea', 'Nobody cares']);
+  await page.locator('#which [data-on=heard]').click();
+  expect((await sheet(page))[0]).toBe('We sale the silva sea');
+  if (isMobile) await page.locator('#openAdjust').click();
+  await page.locator('#fixWords').click();
+  if (isMobile) await page.locator('#closeAdjust').click();
+  expect((await sheet(page))[0]).toBe('We sail the silver sea');
+});
+
+test('an artist and song gives its lyrics without any sound', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#intakeText').fill('the testers silver sea'); await page.locator('#intakeText').press('Enter');
+  await page.locator('#pickList button').first().click();
+  await expect(page.locator('#title')).toHaveValue('Silver Sea');
+  expect(await sheet(page)).toEqual(['We sail the silver sea', 'Nobody cares']);
+  await page.locator('#play').click();                                                         // silent clock
+  await expect.poll(() => page.locator('#now').innerText()).not.toBe('0:00');
+});
+
+test('tapping times in', async ({ page, isMobile }) => {
+  await openFile(page, 'words.txt', 'first line here\nsecond line here\nthird one');
+  await expect(page.locator('#alert')).toContainText('no times yet');
+  if (isMobile) await page.locator('#openAdjust').click(); else if (!(await page.locator('#foldTiming').getAttribute('open') !== null)) await page.locator('#foldTiming summary').click();
+  if (isMobile) await page.locator('#foldTiming summary').click();
+  await page.locator('#tapGo').click();
+  for (let i = 0; i < 3; i++) { await page.waitForTimeout(450); await page.locator('#tap').click(); }
+  await expect(page.locator('#tapper')).toBeHidden();
+  const at = (await page.locator('.at').allInnerTexts()).map((t) => +t.split(':')[1]);
+  expect(at[0]).toBeGreaterThan(0.2); expect(at[1]).toBeGreaterThan(at[0]); expect(at[2]).toBeGreaterThan(at[1]);
+});
+
+test('songs are still there after a reload, with their edits', async ({ page }) => {
+  await openFile(page);
+  await page.locator('#title').fill('My name'); await page.locator('#title').press('Enter');
+  await page.locator('.w', { hasText: 'silva' }).click(); await page.getByRole('button', { name: 'Remove this word' }).click();
+  await page.waitForTimeout(700);
+  await page.reload();
+  await expect(page.locator('#title')).toHaveValue('My name');
+  expect((await sheet(page))[0]).toBe('We sale the sea');
+  await page.locator('#goHome').click();
+  await expect(page.locator('.song-card strong')).toHaveText('My name');
+  await page.locator('.song-card [data-del]').click();
+  await expect(page.locator('.song-card')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo' }).last().click();
+  await expect(page.locator('.song-card')).toHaveCount(1);
+});
+
+test('songs and settings from version 2 move over', async ({ page }) => {
+  await page.addInitScript(([srt]) => {
+    if (localStorage.getItem('seeded')) return; localStorage.setItem('seeded', '1');
+    localStorage.setItem('srt-lyric-converter.v1.rules', JSON.stringify({ censor: true, gap: 0.7 }));
+    localStorage.setItem('srt-lyric-converter.v1.session', JSON.stringify({ active: 0, docs: [{ name: 'Old song.srt', raw: srt, offset: 0.5, kinds: { word: { o: { 3: true }, e: { 1: 'sail' } } }, match: null }] }));
+  }, [SRT]);
+  await page.goto('/');
+  await page.locator('.song-card button').first().click();
+  expect(await sheet(page)).toEqual(['We sail the', 'Silva sea', 'Nobody cares']);
+  await expect(page.locator('.at').first()).toHaveText('0:01.50');
+  expect(await page.evaluate(() => document.getElementById('censor').checked)).toBe(true);
+});
+
+test('looks: dark, colour, letters and size are kept', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#openLook').click();
+  await page.locator('#theme [data-v=dark]').click(); await page.locator('#palettes [data-v=lagoon]').click(); await page.locator('#faces [data-v=book]').click();
+  await page.locator('#size').fill('1.4');
+  await page.reload();
+  const s = await page.evaluate(() => { const r = document.documentElement, v = (k) => r.style.getPropertyValue(k); return [r.hasAttribute('data-dark'), v('--ah'), v('--lyric'), v('--lyricface').includes('Newsreader')]; });
+  expect(s).toEqual([true, '205', '1.4', true]);
+});
+
+test('saving as a file', async ({ page, isMobile }) => {
+  await openFile(page);
+  await page.locator('#openSave').click();
+  await page.locator('#formats input[value=srt]').check({ force: true });
+  await page.locator('#fileName').fill('{artist} - {title}');
+  const [d] = await Promise.all([page.waitForEvent('download'), page.locator('#saveFile').click()]);
+  expect(d.suggestedFilename()).toBe('The Testers - Silver Sea.srt');
+  expect(await fits(page)).toBe(true);
+  if (!isMobile) { await page.keyboard.press('Escape'); await expect(page.locator('#dSave')).toBeHidden(); }
+});
+
+test('a YouTube link without the helper explains what to do on this device', async ({ page, isMobile, browserName }) => {
+  await page.route('http://127.0.0.1:47823/**', (r) => r.abort());
+  await page.goto('/');
+  await page.locator('#intakeText').fill('https://music.youtube.com/watch?v=abc123'); await page.locator('#intakeText').press('Enter');
+  const g = page.locator('#guide .guide');
+  await expect(g).toContainText(isMobile ? (browserName === 'webkit' ? 'Save the song to Files' : 'Get the Android app') : 'youtube_audio_helper.py');
+});
+
+test('works with no connection after the first visit', async ({ page, context, browserName }) => {
+  test.skip(browserName === 'webkit', 'Playwright’s WebKit can’t go offline with a service worker');
+  await page.goto('/');
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => navigator.serviceWorker.controller || new Promise((r) => { navigator.serviceWorker.oncontrollerchange = r; }).then(() => 1)).then(() => 1));
+  await page.waitForTimeout(500); await page.reload();
+  expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(true);
+  await context.setOffline(true); await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.goto('/#sample'); await expect(page.locator('.ln')).toHaveCount(6);
+});
+
+for (const theme of ['light', 'dark']) test(`readable and usable by everyone (${theme})`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+  const check = async (what) => { const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).exclude('.demo').analyze(); expect(r.violations.map((v) => `${what}: ${v.id} ${v.nodes.slice(0, 3).map((n) => n.target + ' ' + (n.any[0] && n.any[0].message || '')).join(' | ')}`)).toEqual([]); };
+  await page.goto('/'); await page.waitForTimeout(500); await check('home');
+  for (const [b, d] of [['#openLook', 'look'], ['#openModels', 'models'], ['#openHelp', 'help'], ['#openPaste', 'paste']]) { await page.locator(b).click(); await page.waitForTimeout(200); await check(d); await page.keyboard.press('Escape'); }
+  await openFile(page); await check('song');
+  await page.locator('.w').nth(2).click(); await page.waitForTimeout(150); await check('word menu'); await page.keyboard.press('Escape');
+  await page.locator('#openSave').click(); await page.waitForTimeout(200); await check('save');
+});
+
+test('by keyboard alone', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'phones have no keyboard');
+  await openFile(page);
+  await page.locator('.w').nth(1).focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowDown');
+  await expect(page.locator('.ln').nth(1).locator('.w').nth(1)).toBeFocused();
+  await page.keyboard.press('Enter'); await expect(page.locator('#popText')).toBeFocused();
+  await page.keyboard.press('Escape'); await expect(page.locator('#pop')).toBeHidden();
+  await page.keyboard.press('Control+s'); await expect(page.locator('#dSave')).toBeVisible();
+});

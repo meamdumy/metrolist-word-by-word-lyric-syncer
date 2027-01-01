@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Models and the unpacked page are large and come back by themselves. -->
+<data-extraction-rules>
+    <cloud-backup><exclude domain="file" path="." /><exclude domain="root" path="app_webview" /></cloud-backup>
+    <device-transfer><exclude domain="file" path="site" /></device-transfer>
+</data-extraction-rules>

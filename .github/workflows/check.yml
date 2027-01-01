@@ -1,0 +1,111 @@
+name: Check
+on:
+  push: { branches: ['**'], tags: ['v*'] }
+  pull_request:
+permissions: { contents: read }
+concurrency: { group: 'check-${{ github.ref }}', cancel-in-progress: true }
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - name: The built files match the source
+        run: npm run build && git diff --exit-code --stat
+
+  browsers:
+    name: ${{ matrix.browser }} on Linux, computer and phone
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { browser: [chromium, firefox, webkit] } }
+    env: { BROWSER: '${{ matrix.browser }}' }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npx playwright test e2e/app.spec.js
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: 'report-${{ matrix.browser }}', path: 'playwright-report', retention-days: 5 }
+
+  listen:
+    name: Real listening on a Linux processor (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { browser: [chromium, firefox] } }
+    env: { BROWSER: '${{ matrix.browser }}', CLIP: clip.wav }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }} && sudo apt-get install -y espeak-ng ffmpeg
+      - name: Make a spoken clip over a quiet chord
+        run: |
+          espeak-ng -v en-us -s 125 -g 4 -w say.wav "The harbour lights are humming low tonight. And every boat is drifting home. I count the waves and count the stars. Nobody is waiting on the shore."
+          ffmpeg -loglevel error -i say.wav -f lavfi -i "sine=220:d=30" -f lavfi -i "sine=277:d=30" -filter_complex "[1]volume=.05[a];[2]volume=.05[b];[0][a][b]amix=3:duration=first:normalize=0,adelay=800:all=1" -ar 44100 -ac 2 clip.wav
+      - run: npx playwright test e2e/listen.spec.js --project=${{ matrix.browser }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: 'report-listen-${{ matrix.browser }}', path: 'playwright-report', retention-days: 5 }
+
+  helper:
+    name: YouTube helper on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, windows-latest, macos-latest] } }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os != 'Linux'
+        uses: actions/setup-python@v7
+        with: { python-version: '3.13' }
+      - name: A first run on a clean machine sets itself up and answers
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" -c "import yt_dlp" 2>/dev/null && { echo "not a clean machine"; exit 1; }
+          "$PY" helper/youtube_audio_helper.py --no-browser > log.txt 2>&1 &
+          for i in $(seq 1 90); do curl -fs http://127.0.0.1:47823/status && break; sleep 1; done; echo
+          cat log.txt
+          curl -fsI http://127.0.0.1:47823/ | grep -i "cross-origin-embedder-policy: require-corp"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://example.com' http://127.0.0.1:47823/status)" = 403
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.13' }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v6
+        with: { gradle-version: '9.9.4' }
+      - run: sh android/quickjs.sh arm64-v8a x86_64
+      - name: Build
+        working-directory: android
+        run: gradle --no-daemon :app:assembleRelease :app:lintRelease && gradle --no-daemon :app:assembleDebug -Pabis=x86_64
+      - run: |
+          cp android/app/build/outputs/apk/release/*.apk unsigned.apk; cp android/app/build/outputs/apk/debug/*.apk emulator.apk; ls -l *.apk
+      - uses: actions/upload-artifact@v7
+        with: { name: apk, path: '*.apk', retention-days: 20 }
+
+  emulator:
+    name: The app on an Android emulator
+    needs: android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v7
+        with: { name: apk }
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with: { api-level: 35, target: google_apis, arch: x86_64, profile: pixel_7, disable-animations: true, emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 4096', script: node android/test.mjs emulator.apk }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: app-screens, path: 'shots', retention-days: 10 }

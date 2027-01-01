@@ -11,6 +11,7 @@
 import * as ort from 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.webgpu.bundle.min.mjs';
 import { makeSTFT } from './stft.js';
 import { doublesToFloats } from './onnx-patch.js';
+import { getModel, forget, threads, rest } from './models.js';
 
 ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
 ort.env.logLevel = 'error';
@@ -22,50 +23,19 @@ const MODELS = {
 
 const post = (m, t) => self.postMessage(m, t || []);
 
-/* ---------- model files: same private-file-system store the Whisper worker uses ---------- */
-const modelDir = (async () => {
-  try { const root = await navigator.storage.getDirectory(); return await root.getDirectoryHandle('models', { create: true }); }
-  catch (e) { return null; }
-})();
-const fileName = (url) => String(url).replace(/^https?:\/\//, '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-180);
-
-async function modelBytes(url) {
-  const dir = await modelDir, name = fileName(url);
-  if (dir) {
-    try {
-      await dir.getFileHandle(name + '.ok');
-      return new Uint8Array(await (await (await dir.getFileHandle(name)).getFile()).arrayBuffer());
-    } catch (e) { /* not stored yet */ }
-  }
-  const res = await fetch(url);
-  if (!res.ok || !res.body) throw new Error(`Couldn’t download the vocal model (${res.status}). Check your connection and try again.`);
-  const total = +res.headers.get('content-length') || 0;
-  let writer = null;
-  if (dir) { try { writer = await (await dir.getFileHandle(name, { create: true })).createWritable(); } catch (e) { writer = null; } }
-  const reader = res.body.getReader(), parts = [];
-  let got = 0, lastPost = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value); got += value.length;
-    if (writer) { try { await writer.write(value); } catch (e) { writer = null; } }
-    const now = performance.now();
-    if (now - lastPost > 150) { post({ type: 'download', loaded: got, total }); lastPost = now; }
-  }
-  post({ type: 'download', loaded: got, total: total || got });
-  if (writer) { try { await writer.close(); await dir.getFileHandle(name + '.ok', { create: true }); } catch (e) { /* keep going */ } }
-  const out = new Uint8Array(got);
-  let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
-  return out;
-}
-
 let session = null, sessionKey = '', device = '';
-async function getSession(engine, preferGpu) {
+async function getSession(engine, preferGpu, gentle) {
   const key = engine + '|' + preferGpu;
   if (session && sessionKey === key) return session;
-  if (session) { try { await session.release(); } catch (e) { /* ignore */ } session = null; }
+  if (session) { try { await session.release(); } catch { /* ignore */ } session = null; }
   post({ type: 'status', stage: 'download' });
-  let bytes = await modelBytes(MODELS[engine].url);
+  ort.env.wasm.numThreads = threads(gentle);
+  let last = 0;
+  const file = await getModel(MODELS[engine].url, (loaded, total) => {
+    const now = performance.now();
+    if (now - last > 120 || loaded === total) { last = now; post({ type: 'download', loaded, total }); }
+  });
+  let bytes = new Uint8Array(await file.arrayBuffer());
   post({ type: 'status', stage: 'model' });
   // The Demucs export does part of its inverse STFT in 64-bit floats, which onnxruntime-web can't run.
   if (engine === 'elysy') bytes = doublesToFloats(bytes).bytes;
@@ -78,11 +48,15 @@ async function getSession(engine, preferGpu) {
       return session;
     } catch (e) { lastErr = e; }
   }
-  throw lastErr || new Error('Couldn’t start the vocal model');
+  if (/protobuf|parse|invalid model/i.test(String(lastErr && lastErr.message))) {
+    await forget(MODELS[engine].url);
+    throw new Error('The saved vocal model was damaged, so it was removed. Start again to download a fresh copy.');
+  }
+  throw lastErr || new Error('The vocal model couldn’t start.');
 }
 
 /* ---------- ELYSY: Demucs v4 (STFT is inside the model) ---------- */
-async function demucs(sess, L, R) {
+async function demucs(sess, L, R, gentle) {
   const SEG = 343980, overlap = Math.floor(SEG / 4), stride = SEG - overlap, total = L.length;
   const trans = Math.floor(SEG * 0.25), win = new Float32Array(SEG).fill(1);
   for (let i = 0; i < trans; i++) { const f = trans > 1 ? i / (trans - 1) : 1; win[i] = f; win[SEG - 1 - i] = f; }
@@ -90,7 +64,7 @@ async function demucs(sess, L, R) {
   const outL = new Float32Array(total), outR = new Float32Array(total), weight = new Float32Array(total);
   const input = new Float32Array(2 * SEG);
   for (let c = 0; c < n; c++) {
-    const start = c * stride, end = Math.min(start + SEG, total), len = end - start;
+    const began = performance.now(), start = c * stride, end = Math.min(start + SEG, total), len = end - start;
     input.fill(0); input.set(L.subarray(start, end), 0); input.set(R.subarray(start, end), SEG);
     const res = await sess.run({ [sess.inputNames[0]]: new ort.Tensor('float32', input, [1, 2, SEG]) });
     const stems = res[sess.outputNames[0]].data;              // [1, 4, 2, SEG]; row 3 = vocals
@@ -100,6 +74,7 @@ async function demucs(sess, L, R) {
       outL[start + i] += stems[vL + i] * w; outR[start + i] += stems[vR + i] * w; weight[start + i] += w;
     }
     post({ type: 'progress', done: c + 1, total: n });
+    if (c + 1 < n) await rest(gentle, performance.now() - began);
   }
   const vocals = new Float32Array(total);
   for (let i = 0; i < total; i++) vocals[i] = (outL[i] + outR[i]) / 2 / Math.max(weight[i], 1e-8);
@@ -108,7 +83,7 @@ async function demucs(sess, L, R) {
 
 /* ---------- LRCGen: UVR MDX-Net (spectrogram model), as audio-separator runs it ---------- */
 const MDX = { nFFT: 6144, hop: 1024, dimF: 3072, dimT: 256, compensate: 1.022, overlap: 0.25 };
-async function mdx(sess, L, R) {
+async function mdx(sess, L, R, gentle) {
   const { nFFT, hop, dimF, dimT, compensate, overlap } = MDX;
   const chunk = hop * (dimT - 1), trim = nFFT / 2, gen = chunk - 2 * trim;
   const len = L.length, pad = gen + trim - (len % gen), ML = trim + len + pad;
@@ -121,7 +96,7 @@ async function mdx(sess, L, R) {
   const n = Math.ceil(ML / step);
   let c = 0;
   for (let i = 0; i < ML; i += step) {
-    const end = Math.min(i + chunk, ML), actual = end - i;
+    const began = performance.now(), end = Math.min(i + chunk, ML), actual = end - i;
     cL.fill(0); cR.fill(0); cL.set(mL.subarray(i, end)); cR.set(mR.subarray(i, end));
     const sL = stft(cL, dimF), sR = stft(cR, dimF);        // frames = dimT
     const plane = dimF * dimT;
@@ -136,6 +111,7 @@ async function mdx(sess, L, R) {
       resL[i + j] += tL[j] * w; resR[i + j] += tR[j] * w; div[i + j] += w;
     }
     post({ type: 'progress', done: ++c, total: n });
+    await rest(gentle, performance.now() - began);
   }
   const vocals = new Float32Array(len);
   for (let i = 0; i < len; i++) {
@@ -146,17 +122,17 @@ async function mdx(sess, L, R) {
   return vocals;
 }
 
-async function run({ engine, left, right, preferGpu }) {
+async function run({ engine, left, right, preferGpu, gentle }) {
   if (!MODELS[engine]) throw new Error('Unknown vocal model');
-  let sess = await getSession(engine, preferGpu !== false);
+  let sess = await getSession(engine, preferGpu !== false, gentle);
   post({ type: 'status', stage: 'separate', device });
-  const go = (s) => (engine === 'elysy' ? demucs(s, left, right) : mdx(s, left, right));
+  const go = (s) => (engine === 'elysy' ? demucs(s, left, right, gentle) : mdx(s, left, right, gentle));
   let vocals;
   try { vocals = await go(sess); }
   catch (e) {
     if (device !== 'webgpu') throw e;
     // Some graphics cards can't run every layer: the processor always can.
-    sess = await getSession(engine, false);
+    sess = await getSession(engine, false, gentle);
     post({ type: 'status', stage: 'separate', device });
     vocals = await go(sess);
   }

@@ -1,0 +1,41 @@
+// Installs the app on a running emulator and uses it, through the same debugging port Chrome uses.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { chromium } from '@playwright/test';
+const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 1e8 }), sh = (c) => adb('shell', c), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const APP = 'io.github.meamdumy.lyricfetcher';
+fs.mkdirSync('shots', { recursive: true });
+const shot = (n) => fs.writeFileSync(`shots/${n}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1e8 }));
+const ok = (v, what) => { if (!v) throw new Error('FAILED: ' + what); console.log('ok   ' + what); };
+async function until(fn, what, s = 60) { for (let i = 0; i < s * 2; i++) { try { const v = await fn(); if (v) { console.log('ok   ' + what); return v; } } catch { /* not yet */ } await wait(500); } throw new Error('FAILED: ' + what); }
+let browser, page;
+async function connect() {
+  const pid = await until(() => sh(`pidof ${APP}`).trim(), 'the app is running', 30);
+  await until(() => sh('cat /proc/net/unix').includes(`webview_devtools_remote_${pid}`), 'its page is up', 90);
+  adb('forward', 'tcp:9333', `localabstract:webview_devtools_remote_${pid}`);
+  browser = await chromium.connectOverCDP('http://127.0.0.1:9333'); page = browser.contexts()[0].pages()[0];
+  await until(() => page.evaluate(() => document.querySelector('h1') && !/Checking/.test(document.getElementById('usingText').textContent)), 'home is ready');
+}
+try {
+  adb('install', '-r', process.argv[2]); sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
+  sh(`am start -W -n ${APP}/.MainActivity`); await connect(); await wait(2500); shot('1-home');
+  const env = await page.evaluate(async () => ({ app: !!window.wlfApp, iso: self.crossOriginIsolated, secure: isSecureContext, gpu: !!navigator.gpu, cores: navigator.hardwareConcurrency, ua: navigator.userAgent, status: await (await fetch('/status')).json(), opfs: !!(await navigator.storage.getDirectory()), using: document.getElementById('usingText').textContent, wide: document.documentElement.scrollWidth - innerWidth }));
+  console.log(env); ok(env.app && env.secure && env.opfs && env.status.ok, 'the page, its storage and the helper work'); ok(env.wide <= 0, 'it fits the screen');
+  await page.evaluate(() => document.getElementById('sample').click()); await until(() => page.evaluate(() => !!document.getElementById('audio').src), 'the sample has sound');
+  await page.evaluate(() => document.querySelectorAll('.at')[1].click()); await until(() => page.evaluate(() => document.querySelectorAll('.ln')[1].querySelectorAll('.sung').length > 1), 'it plays and words fill in', 15); shot('2-sample');
+  await page.evaluate(() => { document.getElementById('play').click(); document.querySelectorAll('.w')[3].click(); }); await wait(700); shot('3-word');
+  sh('input keyevent 4'); await until(() => page.evaluate(() => document.getElementById('pop').hidden), 'Back closes the menu', 10);
+  sh('input keyevent 4'); await until(() => page.evaluate(() => document.getElementById('song').hidden), 'Back goes home', 10);
+  ok(await page.evaluate(() => wlfApp.save('Lyrics test.txt', 'hello')), 'a file is saved'); ok(sh('ls /sdcard/Download').includes('Lyrics test.txt'), 'and it is in Downloads');
+  sh(`am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'https://music.youtube.com/watch?v=NXeAMPea3zk' -n ${APP}/.MainActivity`);
+  await until(() => page.evaluate(() => document.querySelector('.job') || document.querySelector('.toast')), 'a shared link starts a song', 20); await wait(1500); shot('4-shared');
+  const told = await until(() => page.evaluate(() => { const t = document.querySelector('.toast p'), j = document.querySelector('.job .note'); return (t && t.textContent) || (j && /Getting the|Listening|Opening the/.test(j.textContent) && j.textContent); }), 'YouTube answered', 90); console.log('     ' + told);
+  await wait(4000); shot('5-working'); ok(sh(`dumpsys activity services ${APP}`).includes('WorkService') || !(await page.evaluate(() => !!document.querySelector('.job'))), 'it keeps working in the background');
+  const stop = await page.evaluate(() => { const b = document.querySelector('.job button'); if (b) b.click(); return !!b; }); console.log('     stopped: ' + stop);
+  const engine = sh(`run-as ${APP} sh -c 'ls files/site; ls files/updates 2>/dev/null'`); console.log(engine);
+  const lib = sh(`pm path ${APP}`).trim().replace('package:', '').replace('base.apk', 'lib/x86_64/libqjs.so'); ok(sh(`run-as ${APP} ${lib} -e 'console.log(6*7)'`).includes('42'), 'the JavaScript engine runs');
+  sh(`am force-stop ${APP}`); sh(`am start -W -n ${APP}/.MainActivity`); await connect(); ok(true, 'it opens again');
+  sh('settings put system user_rotation 1; settings put system accelerometer_rotation 0'); await wait(2500); shot('6-sideways'); ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'it fits sideways');
+  console.log('ALL OK');
+} catch (e) { console.error(e); shot('failed'); console.log(sh('logcat -d -t 400 *:W').split('\n').filter((l) => /lyric|python|chromium|AndroidRuntime/i.test(l)).slice(-60).join('\n')); process.exitCode = 1; }
+finally { if (browser) await browser.close().catch(() => {}); }

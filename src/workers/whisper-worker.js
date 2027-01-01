@@ -13,6 +13,8 @@
  */
 import { pipeline, env, AutoProcessor, AutoModelForCTC, Tensor } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
 
+import { getModel, getModels, stored, forget, modelDir, fileName, threads, rest } from './models.js';
+
 env.allowLocalModels = false;
 
 const SR = 16000;
@@ -24,81 +26,47 @@ function post(msg) { self.postMessage(msg); }
 
 const SUFFIX = { fp32: '', fp16: '_fp16', q8: '_quantized', q4: '_q4', q4f16: '_q4f16' };
 
-/* Model storage. Browsers' Cache Storage refuses single files this big ("Unexpected internal
- * error" at ~370 MB), so models are kept in the origin-private file system (OPFS) instead,
- * which streams to disk. transformers.js reads them through its custom-cache hook. */
-const modelDir = (async () => {
-  try { const root = await navigator.storage.getDirectory(); return await root.getDirectoryHandle('models', { create: true }); }
-  catch (e) { return null; }
-})();
-const fileName = (req) => String((req && req.url) || req).replace(/^https?:\/\//, '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-180);
-const opfsCache = {
+/* transformers.js asks this cache for every file. The browser's own Cache Storage refuses single files
+ * this big, so they live in the private file system instead (models.js). */
+const diskCache = {
   async match(req) {
-    const dir = await modelDir; if (!dir) return undefined;
-    const name = fileName(req);
-    try {
-      await dir.getFileHandle(name + '.ok');               // written only after a complete download
-      const file = await (await dir.getFileHandle(name)).getFile();
-      return new Response(file, { headers: { 'content-length': String(file.size) } });
-    } catch (e) { return undefined; }
+    const file = await stored(req);
+    return file ? new Response(file, { headers: { 'content-length': String(file.size) } }) : undefined;
   },
   async put(req, res) {
-    const dir = await modelDir; if (!dir || !res.body) return;
-    const name = fileName(req);
-    try {
-      const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
-      await res.body.pipeTo(w);
+    const dir = await modelDir;
+    if (!dir) return;
+    try {                                            // the small files: settings, vocabulary
+      const buf = new Uint8Array(await res.arrayBuffer()), name = fileName(req), fh = await dir.getFileHandle(name, { create: true });
+      if (fh.createSyncAccessHandle) { const h = await fh.createSyncAccessHandle(); h.truncate(0); h.write(buf, { at: 0 }); h.close(); }
+      else { const w = await fh.createWritable(); await w.write(buf); await w.close(); }
       await dir.getFileHandle(name + '.ok', { create: true });
-    } catch (e) {
-      try { await dir.removeEntry(name); } catch (e2) { /* ignore */ }
-    }
+    } catch { /* it will be fetched again next time */ }
   },
 };
-const storageReady = modelDir.then((dir) => {
-  if (dir) { env.useBrowserCache = false; env.useCustomCache = true; env.customCache = opfsCache; }
-  return !!dir;
-});
+const ready = modelDir.then((dir) => { if (dir) { env.useBrowserCache = false; env.useCustomCache = true; env.customCache = diskCache; } return !!dir; });
 
-// Download the two big model files ourselves, with progress, streaming them straight to disk.
-async function prefetch(model, dtype) {
-  const base = `https://huggingface.co/${model}/resolve/main/onnx/`;
-  return prefetchUrls([`${base}encoder_model${SUFFIX[dtype.encoder_model]}.onnx`, `${base}decoder_model_merged${SUFFIX[dtype.decoder_model_merged]}.onnx`]);
-}
-async function prefetchUrls(urls) {
-  if (!(await storageReady)) return;
-  const todo = [];
-  for (const u of urls) if (!(await opfsCache.match(u))) todo.push(u);
-  if (!todo.length) return;
-  const cache = opfsCache;
-  const sizes = {}, got = {};
-  const report = () => {
-    let L = 0, T = 0; for (const u of todo) { L += got[u] || 0; T += sizes[u] || 0; }
-    post({ type: 'download', file: 'model', loaded: L, total: T });
-  };
-  await Promise.all(todo.map(async (u) => {
-    const res = await fetch(u);
-    if (!res.ok || !res.body) throw new Error(`Couldn’t download the model (${res.status}). Check your connection and try again.`);
-    sizes[u] = +res.headers.get('content-length') || 0;
-    const [forCache, forCount] = res.body.tee();
-    const counting = (async () => {
-      const r = forCount.getReader();
-      for (;;) { const { done, value } = await r.read(); if (done) break; got[u] = (got[u] || 0) + value.length; report(); }
-    })();
-    try { await Promise.all([cache.put(u, new Response(forCache)), counting]); }
-    catch (e) { await counting.catch(() => {}); }   // full disk etc.: transformers.js will fetch it itself
-  }));
-}
+const modelUrls = (model, dtype) => ['encoder_model', 'decoder_model_merged'].map((n) => `https://huggingface.co/${model}/resolve/main/onnx/${n}${SUFFIX[dtype[n]]}.onnx`);
+async function fetchAhead(urls) { if (await ready) await getModels(urls, post); }
 
-async function load(model, device, dtype) {
+async function load(model, device, dtype, gentle) {
   const key = model + '|' + device + '|' + JSON.stringify(dtype);
   if (asr && asrKey === key) return asr;
-  if (asr && asr.dispose) { try { await asr.dispose(); } catch (e) { /* ignore */ } }
+  if (asr && asr.dispose) { try { await asr.dispose(); } catch { /* ignore */ } }
   asr = null;
-  post({ type: 'status', stage: 'download', text: 'Getting the speech model' });
-  await storageReady;
-  await prefetch(model, dtype);
-  post({ type: 'status', stage: 'model', text: 'Loading the speech model' });
-  asr = await pipeline('automatic-speech-recognition', model, { device, dtype });
+  env.backends.onnx.wasm.numThreads = threads(gentle);
+  const urls = modelUrls(model, dtype);
+  post({ type: 'status', stage: 'download' });
+  await fetchAhead(urls);
+  post({ type: 'status', stage: 'model' });
+  try { asr = await pipeline('automatic-speech-recognition', model, { device, dtype }); }
+  catch (e) {
+    if (/protobuf|parse|invalid model|unexpected end|checksum/i.test(String(e && e.message))) {
+      for (const u of urls) await forget(u);        // a damaged download: start clean
+      throw new Error('The saved model was damaged, so it was removed. Start again to download a fresh copy.');
+    }
+    throw e;
+  }
   asrKey = key;
   return asr;
 }
@@ -121,16 +89,16 @@ function dropHallucinations(words) {
   return out;
 }
 
-async function run({ model, device, dtype, audio, language, win, step, debug }) {
+async function run({ model, device, dtype, audio, language, win, step, debug, gentle }) {
   const t0 = performance.now();
   WINDOW = win || 30; STEP = step || 25;
-  const transcriber = await load(model, device, dtype);
+  const transcriber = await load(model, device, dtype, gentle);
   const total = audio.length / SR;
   const count = Math.max(1, Math.ceil(Math.max(0, total - (WINDOW - STEP)) / STEP));
   const all = [];
-  post({ type: 'status', stage: 'transcribe', text: 'Listening' });
+  post({ type: 'status', stage: 'transcribe' });
   for (let k = 0; k < count; k++) {
-    const ws = k * STEP, we = Math.min(total, ws + WINDOW);
+    const began = performance.now(), ws = k * STEP, we = Math.min(total, ws + WINDOW);
     const from = Math.floor(ws * SR), to = Math.floor(we * SR);
     const keepFrom = k === 0 ? 0 : ws + (WINDOW - STEP) / 2;
     const keepTo = k === count - 1 ? Infinity : ws + WINDOW - (WINDOW - STEP) / 2;
@@ -157,6 +125,7 @@ async function run({ model, device, dtype, audio, language, win, step, debug }) 
     }
     all.push(...words);
     post({ type: 'window', index: k, count, words, heard });
+    if (k + 1 < count) await rest(gentle, performance.now() - began);
   }
   post({ type: 'done', words: all, seconds: (performance.now() - t0) / 1000 });
 }
@@ -164,17 +133,18 @@ async function run({ model, device, dtype, audio, language, win, step, debug }) 
 /* ---------- forced alignment (WhisperX's method: wav2vec2 CTC + trellis/backtrack) ---------- */
 const CTC_ID = 'Xenova/wav2vec2-base-960h';   // ONNX version of WhisperX's English align model (WAV2VEC2_ASR_BASE_960H)
 let ctc = null, ctcProc = null, vocab = null, ctcKey = '', ctcDevice = 'wasm';
-async function loadCTC(dtype, gpu) {
-  dtype = dtype || 'fp16';   // fp16 times words the same as fp32 (checked against WhisperX) at half the download
+async function loadCTC(dtype, gpu, gentle) {
+  dtype = dtype || (gpu ? 'fp16' : 'q8');   // fp16 times words the same as fp32 (checked against WhisperX); q8 is quicker on a processor
   const device = gpu ? 'webgpu' : 'wasm', key = dtype + '|' + device;
   if (ctc && ctcKey === key) return;
-  if (ctc && ctc.dispose) { try { await ctc.dispose(); } catch (e) { /* ignore */ } }
+  if (ctc && ctc.dispose) { try { await ctc.dispose(); } catch { /* ignore */ } }
   ctc = null; ctcKey = key; ctcDevice = device;
-  post({ type: 'status', stage: 'align-model', text: 'Loading the word aligner' });
-  await prefetchUrls([`https://huggingface.co/${CTC_ID}/resolve/main/onnx/model${SUFFIX[dtype]}.onnx`]);
+  env.backends.onnx.wasm.numThreads = threads(gentle);
+  post({ type: 'status', stage: 'align-model' });
+  await fetchAhead([`https://huggingface.co/${CTC_ID}/resolve/main/onnx/model${SUFFIX[dtype]}.onnx`]);
   ctcProc = await AutoProcessor.from_pretrained(CTC_ID);
   ctc = await AutoModelForCTC.from_pretrained(CTC_ID, { device, dtype });
-  vocab = await (await fetch(`https://huggingface.co/${CTC_ID}/resolve/main/vocab.json`)).json();
+  vocab = JSON.parse(await (await getModel(`https://huggingface.co/${CTC_ID}/resolve/main/vocab.json`)).text());
 }
 
 /** Characters of one line → CTC token ids, with the word each token belongs to (−1 = word gap). */
@@ -234,18 +204,18 @@ function logitsF32(t) {
   return out;
 }
 
-async function alignLines({ audio, lines, dtype, normalize, gpu }) {
+async function alignLines({ audio, lines, dtype, normalize, gpu, gentle }) {
   try {
-    await loadCTC(dtype, gpu);
+    await loadCTC(dtype, gpu, gentle);
     if (gpu) await ctc({ input_values: new Tensor('float32', new Float32Array(SR), [1, SR]) });   // graphics card check
   } catch (e) {
     if (!gpu) throw e;
-    await loadCTC(dtype, false);                    // some graphics cards can't run it: the processor always can
+    await loadCTC(dtype, false, gentle);                    // some graphics cards can't run it: the processor always can
   }
-  post({ type: 'status', stage: 'align', text: 'Lining up the words' });
+  post({ type: 'status', stage: 'align' });
   const blank = vocab['<pad>'] !== undefined ? vocab['<pad>'] : 0, out = [];
   for (let li = 0; li < lines.length; li++) {
-    const ln = lines[li], text = String(ln.text || '').trim();
+    const began = performance.now(), ln = lines[li], text = String(ln.text || '').trim();
     const s = Math.max(0, Math.floor(ln.start * SR)), e = Math.min(audio.length, Math.ceil(ln.end * SR));
     const words = text.split(/\s+/).filter(Boolean);
     let result = null;
@@ -288,6 +258,7 @@ async function alignLines({ audio, lines, dtype, normalize, gpu }) {
     }
     out.push(result);
     post({ type: 'align-progress', done: li + 1, total: lines.length });
+    if (words.length) await rest(gentle, performance.now() - began);
   }
   post({ type: 'aligned', lines: out });
 }
