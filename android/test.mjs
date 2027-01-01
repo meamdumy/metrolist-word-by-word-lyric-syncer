@@ -45,7 +45,7 @@ try {
     const t = Date.now(); await until(() => page.evaluate(() => !document.querySelector('.job')), 'the last song is put away', 20);
     await page.evaluate(() => { wlfFile('/shared/clip.wav', 'Someone - Harbour.wav', 'audio/wav'); return 1; }); await wait(6000); shot('6-listening');
     await until(() => page.evaluate(() => !document.getElementById('song').hidden), 'it listens and opens the song', 240); console.log(`     in ${Math.round((Date.now() - t) / 1000)} s: ` + await page.evaluate(() => [...document.querySelectorAll('#sheet .ln p')].map((x) => x.innerText.replace(/\s+/g, ' ')).join(' / '))); await wait(600); shot('7-song');
-    ok(await page.evaluate(() => /harbou?r lights/i.test(document.getElementById('sheet').innerText)), 'and heard the words'); await wait(1500);
+    ok(await page.evaluate(() => /every boat is drifting home/i.test(document.getElementById('sheet').innerText)), 'and heard the words'); await wait(1500);
   }
   const engine = sh(`run-as ${APP} sh -c 'ls files/site; ls files/updates 2>/dev/null'`); console.log(engine);
   const lib = sh(`pm path ${APP}`).trim().replace('package:', '').replace('base.apk', 'lib/x86_64/libqjs.so'); ok(sh(`run-as ${APP} ${lib} -e 'console.log(6*7)'`).includes('42'), 'the JavaScript engine runs');
