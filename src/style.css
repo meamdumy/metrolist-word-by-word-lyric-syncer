@@ -109,7 +109,7 @@ input[type='range']::-moz-range-thumb { width: 18px; height: 18px; border-radius
 .stepper .icon { background: var(--well); color: var(--ink); }
 
 /* ---------- top ---------- */
-.top { display: flex; align-items: center; gap: 6px; padding: max(12px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) 12px max(20px, env(safe-area-inset-left, 0px)); }
+.top { display: flex; align-items: center; gap: 6px; width: 100%; max-width: 1400px; margin: 0 auto; padding: max(12px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) 12px max(20px, env(safe-area-inset-left, 0px)); }
 .brand { display: flex; align-items: center; gap: 11px; font: 700 18px/1.1 var(--display); letter-spacing: -.01em; margin-right: auto; min-height: 42px; min-width: 0; }
 .brand svg { width: 30px; height: 30px; flex: none; }
 .brand .bar { fill: var(--on-fill); opacity: .32; } .brand .bar.on { opacity: 1; } .brand .plate { fill: var(--fill); }
@@ -148,6 +148,7 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .pick select:focus-visible { outline: 0; }
 .backbtn { padding-left: 10px; margin-right: 8px; }
 .at-home .backbtn { display: none; }
+.at-home .top { max-width: 1200px; }
 .demo { --lyricface: var(--display); display: grid; gap: clamp(8px, 1.4vw, 18px); font: 700 clamp(22px, 2.7vw, 35px)/1.16 var(--display); letter-spacing: -.02em; min-width: 0; }
 .demo p { display: grid; grid-template-columns: 62px minmax(0, 1fr); column-gap: 10px; align-items: baseline; transition: opacity .5s; opacity: .36; }
 .demo p.now { opacity: 1; }
