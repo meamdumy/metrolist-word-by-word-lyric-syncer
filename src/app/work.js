@@ -5,10 +5,11 @@ import * as C from '../core.js';
 import * as R from '../rows.js';
 import { emit, say, app, size } from './base.js';
 import { prefs } from './prefs.js';
-import { hw, hwReady, noGpu, choice, plan, bestModel, engineOf, learnSpeed } from './device.js';
-import { makeDoc, addDoc, commit, loadSound, persist } from './store.js';
+import { hw, hwReady, noGpu, choice, plan, bestModel, engineOf, learnSpeed, inPieces } from './device.js';
+import { makeDoc, addDoc, commit, loadSound, persist, trying } from './store.js';
 import { find, rank, nameParts } from './lyrics.js';
 import { fetchAudio } from './youtube.js';
+import { cut, Joiner, Track, PIECE } from './pieces.js';
 
 export const jobs = [];
 const HZ = 16000;
@@ -56,6 +57,7 @@ function mono(ab) {
   return out;
 }
 /** Loudness over time, stretched so quiet verses and loud choruses look different even in heavily mastered songs. */
+export const shapeOf = async (blob) => { const t = await track(blob); return { peaks: peaksOf(t.mix), length: t.length }; };
 export function peaksOf(x, n = 600) {
   const step = x.length / n, raw = Array.from({ length: n }, (_, i) => {
     let sum = 0, c = 0; for (let k = Math.floor(i * step), e = Math.floor((i + 1) * step), s = Math.max(1, (e - k) >> 9); k < e; k += s) { sum += x[k] * x[k]; c++; }
@@ -63,6 +65,22 @@ export function peaksOf(x, n = 600) {
   });
   const sorted = [...raw].sort((p, q) => p - q), lo = sorted[Math.floor(n * .08)] * .8, hi = sorted[Math.floor(n * .985)] || 1e-4;
   return Uint8Array.from(raw, (m) => Math.round(255 * Math.min(1, .06 + .94 * Math.max(0, (m - lo) / Math.max(1e-6, hi - lo)) ** 1.15)));
+}
+/** The song as one 16 kHz track, for the listening models. Pieces hold one unpacked MB at a time. */
+export async function track(blob, show = () => {}) {
+  const ps = inPieces() ? await cut(blob, { size: prefs.pieceMb * PIECE }) : null;
+  if (ps && ps.length > 1) {
+    try {
+      const j = new Joiner(HZ), t = new Track(ps.reduce((n, p) => n + p.seconds, 0), HZ);
+      for (let i = 0; i < ps.length; i++) {
+        show({ pct: i / ps.length, detail: `Opening the sound: piece ${i + 1} of ${ps.length}` });
+        const ab = await decode(ps[i].blob, HZ), ch = [ab.getChannelData(0)], { from, at } = j.add(ch, ps[i]);
+        t.put(mono(ab).subarray(from), at);
+      }
+      const mix = t.done(); return { mix, length: mix.length / HZ, pieces: ps.length };
+    } catch { /* this browser won't open that kind of piece: the whole song, then */ }
+  }
+  const ab = await decode(blob, HZ); return { mix: mono(ab), length: ab.duration, pieces: 1 };
 }
 async function to16k(x, from) {
   const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext, c = new Ctx(1, Math.max(1, Math.ceil(x.length / from * HZ)), HZ);
@@ -103,17 +121,34 @@ async function listen(job, audio) {
     return { words: await go(q), name: q.model.name };
   }
 }
-async function voiceOnly(job, blob, eng) {
-  const ab = await decode(blob, 44100), L = ab.getChannelData(0).slice(), R2 = ab.getChannelData(ab.numberOfChannels > 1 ? 1 : 0).slice();
-  let began = 0;
+/** Take the music away from one stretch of sound. */
+async function separate(job, eng, L, R2, where) {
+  let began = 0; const part = where ? ` (piece ${where[0]} of ${where[1]})` : '', all = (d) => (where ? (where[0] - 1 + d) / where[1] : d);
   const m = await ask('split', { type: 'run', engine: eng.key, left: L, right: R2, preferGpu: hw.gpu, gentle: prefs.gentle }, [L.buffer, R2.buffer], job.ctl.signal, (m) => {
     if (m.type === 'download') job.show(fetching(`the ${eng.sep} voice model`, m));
     else if (m.stage === 'model') job.show({ pct: null, detail: `Starting ${eng.sep}` });
-    else if (m.stage === 'separate') { began = performance.now(); job.show({ pct: 0, detail: 'Taking the music away' }); }
-    else if (m.type === 'progress') { const d = m.done / m.total; job.show({ pct: d, detail: `Taking the music away: ${Math.round(d * 100)}%${left(d, began)}` }); }
+    else if (m.stage === 'separate') { began = performance.now(); if (!where || where[0] === 1) job.began = began; job.show({ pct: all(0), detail: 'Taking the music away' + part }); }
+    else if (m.type === 'progress') { const d = all(m.done / m.total); job.show({ pct: d, detail: `Taking the music away${part}: ${Math.round(d * 100)}%${left(d, job.began || began)}` }); }
   });
-  if (workers.split) { workers.split.terminate(); delete workers.split; }          // free its memory before Whisper starts
   return to16k(m.vocals, 44100);
+}
+const two = (ab) => [ab.getChannelData(0), ab.getChannelData(ab.numberOfChannels > 1 ? 1 : 0)];
+const LEAD = 3;                          // the voice models like to hear a little of what came before
+export async function voiceOnly(job, blob, eng) {
+  const ps = inPieces() ? await cut(blob, { size: prefs.pieceMb * PIECE, lead: LEAD, least: 12 }) : null; let out = null;
+  if (ps && ps.length > 1) {
+    const j = new Joiner(44100), t = new Track(ps.reduce((n, p) => n + p.seconds, 0), HZ);
+    for (let i = 0; i < ps.length; i++) {
+      let ab; try { ab = await decode(ps[i].blob, 44100); } catch { out = null; break; }
+      const ch = two(ab), { from, at } = j.add(ch, ps[i]), v = await separate(job, eng, ch[0].slice(), ch[1].slice(), [i + 1, ps.length]);
+      // The new piece takes over during the last second they share.
+      const shared = i ? Math.min(from / 44100, 1) : 0, start = Math.round((from / 44100 - shared) * HZ), to = Math.round((at / 44100 - shared) * HZ);
+      t.blend(v.slice(Math.max(0, start)), Math.max(0, to)); out = t;
+    }
+  }
+  if (!out) { const ch = two(await decode(blob, 44100)); out = { done: () => null, whole: await separate(job, eng, ch[0].slice(), ch[1].slice()) }; }
+  if (workers.split) { workers.split.terminate(); delete workers.split; }          // free its memory before Whisper starts
+  return out.whole || out.done();
 }
 const english = (lang) => !lang || lang === 'en';
 async function timeWords(job, doc, audio) {
@@ -161,7 +196,7 @@ async function song(job) {
   }
   job.show({ step: 0, pct: null, detail: 'Opening the sound' });
   await hwReady;
-  const ab = await decode(blob, HZ), mix = mono(ab), length = ab.duration;
+  const { mix, length } = await track(blob, (p) => job.show(p));
   if (length < 2) throw new Error('That’s too short to have lyrics.');
   const peaks = peaksOf(mix);
   let voice = null;
@@ -191,7 +226,7 @@ async function timing(job) {
   await hwReady;
   let audio = doc.vocals;
   if (!audio && job.eng) { job.show({ step: 0, pct: null, detail: 'Opening the voice model' }); audio = doc.vocals = await voiceOnly(job, blob, job.eng); persist(doc, true); }
-  if (!audio) audio = mono(await decode(blob, HZ));
+  if (!audio) audio = (await track(blob)).mix;
   job.show({ step: job.steps.length - 1, pct: null, detail: 'Opening the word timer' });
   job.count = await timeWords(job, doc, audio);
 }
@@ -205,7 +240,7 @@ function add(job) {
 }
 export function addSong({ blob, title, url }) {
   const eng = engineOf(prefs.model);
-  return add({ kind: 'song', blob, url, title: title ? nameParts(title).title : 'YouTube song', meta: title ? nameParts(title) : null, eng, key: choice().key,
+  return add({ kind: 'song', blob, url, name: title || '', title: title ? nameParts(title).title : 'YouTube song', meta: title ? nameParts(title) : null, eng, key: choice().key,
     steps: [url ? 'Get the sound' : 'Open', ...(eng ? ['Take the music away'] : []), 'Listen', 'Find the lyrics', ...(eng ? ['Time every word'] : [])] });
 }
 export function timeDoc(doc) {
@@ -222,7 +257,7 @@ async function next() {
   if (busy) return;
   const job = jobs.find((j) => j.state === 'waiting');
   if (!job) { clearTimeout(idle); idle = setTimeout(stopWorkers, 12000); return; }
-  busy = true; job.state = 'working'; emit('jobs'); stayAwake(true);
+  busy = true; job.state = 'working'; emit('jobs'); stayAwake(true); if (job.kind === 'song') trying.start(job, inPieces() ? prefs.pieceMb : 0);
   try {
     await (job.kind === 'song' ? song(job) : timing(job));
     job.state = 'done';
@@ -230,6 +265,7 @@ async function next() {
     job.state = job.ctl.signal.aborted ? 'stopped' : 'failed'; job.error = e.message;
     stopWorkers();
   }
+  if (job.kind === 'song') trying.stop();
   jobs.splice(jobs.indexOf(job), 1); busy = false; if (!jobs.length) stayAwake(false);      // the phone only allows starting this while the app is open, so keep it between songs
   emit('jobs'); emit('finished', job);
   next();

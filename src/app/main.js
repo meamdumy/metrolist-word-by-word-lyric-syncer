@@ -3,8 +3,8 @@ import * as C from '../core.js';
 import * as R from '../rows.js';
 import { $, esc, icon, plural, clock, on, emit, say, segment, openDialog, closeDialogs, app, touch, narrow } from './base.js';
 import { prefs, setPref, applyLook, initLook } from './prefs.js';
-import { docs, restore, addDoc, removeDoc, makeDoc, commit, undo, redo, persist, rowsOf, tokensOf } from './store.js';
-import { initDevice, hw, hwReady, showUsing, phone, os, choice, onDisk } from './device.js';
+import { docs, restore, addDoc, removeDoc, makeDoc, commit, undo, redo, persist, rowsOf, tokensOf, trying } from './store.js';
+import { initDevice, hw, hwReady, showUsing, phone, os, choice, onDisk, inPieces } from './device.js';
 import { jobs, addSong, timeDoc, cancel, useLyrics, lookUp, working } from './work.js';
 import { find, rankByName, rank, nameParts } from './lyrics.js';
 import { linkIn, helperReady, guide, onHelper } from './youtube.js';
@@ -342,15 +342,25 @@ async function offline() {
   if (!had && !self.crossOriginIsolated && !hw.gpu && !touched && !sessionStorage.getItem('cores') && !jobs.length && !doc && !$('intakeText').value) { sessionStorage.setItem('cores', '1'); location.reload(); }
 }
 
+/** The page died in the middle of a song last time: almost always the device running out of memory. */
+async function ranOut() {
+  const t = await trying.left(); if (!t) return;
+  const again = t.url || t.blob ? { act: 'Try again', stay: true, do: () => { go(''); addSong({ url: t.url, blob: t.blob, title: t.url ? '' : t.name }); } } : { stay: true };
+  if (t.pieces > 0.5) { setPref('pieceMb', Math.max(0.5, t.pieces / 2)); say(`“${t.title}” didn’t finish last time, most likely because this device ran out of memory. Songs are now cut into ${prefs.pieceMb} MB pieces.`, again); return; }
+  if (t.pieces) { say(`“${t.title}” didn’t finish, even in the smallest pieces. Close other apps, or pick a lighter choice under Accuracy.`, again); return; }
+  setPref('overflowed', true); if (prefs.pieces === 'off') setPref('pieces', 'on');
+  say(`“${t.title}” didn’t finish last time, most likely because this device ran out of memory. Songs are now worked on in ${prefs.pieceMb} MB pieces.`, again);
+}
+
 /* ---------- start ---------- */
 showWhich = segment($('which'), 'on', (v) => commit(doc, { on: v })); showView = segment($('views'), 'view', (v) => { view = v; showSong(); if (v === 'sheet') Sheet.render(); });
 showStyle = segment($('censorStyle'), 'v', (v) => setPref('censorStyle', v));
 $('version').textContent = VERSION;
 if (!narrow()) $('foldTiming').open = true;
-applyLook(); initLook(); initDevice(); initSave(); P.initPlayer(); showJobs(); demo(true); showInstall();
+applyLook(); initLook(inPieces); initDevice(); initSave(); P.initPlayer(); showJobs(); demo(true); showInstall();
 start();
 async function start() {
-  await restore(); showLibrary(); route(); await arrived(); offline();
+  await restore(); showLibrary(); route(); await ranOut(); await arrived(); offline();
   if (app && app.ready) app.ready();
   try { if (navigator.storage && navigator.storage.persist && docs.length) navigator.storage.persist(); } catch { /* fine */ }
 }

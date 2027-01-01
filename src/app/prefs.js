@@ -6,6 +6,7 @@ const KEY = 'wlf.prefs';
 export const DEFAULTS = {
   theme: 'auto', palette: 'marigold', hue: 85, face: 'poster', size: 1, lineGap: 1, sit: 'left', fx: 'fill', follow: true,
   gentle: false, autoOpen: true, rate: 1,
+  pieces: 'auto', pieceMb: 1, overflowed: false,           // small pieces: on for phones, and wherever a song once ran out of memory
   model: 'auto', lang: 'en',
   format: 'words', lrcExt: 'txt', fileName: '{title}', precision: 2, tags: false,
   gap: 0.5, maxChars: 60, capitalBreak: true, capitalize: true, trimPunct: true, censor: false, censorStyle: 'partial', censorAlso: '', censorNever: '',
@@ -79,7 +80,7 @@ export function rgb(css) {
   return '#' + [...x.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
 }
 
-export function initLook() {
+export function initLook(piecesOn) {
   $('openLook').onclick = () => { show(); openDialog('dLook'); };
   $('palettes').innerHTML = Object.entries(PALETTES).map(([k, p]) => `<button class="swatch" data-v="${k}" title="${p.name}" aria-label="${p.name}" style="--a:oklch(.83 ${p.ac} ${p.ah});--b:oklch(.3 ${(p.nc ?? .034) * 2.4} ${p.nh})"></button>`).join('');
   $('faces').innerHTML = Object.entries(FACES).map(([k, f]) => `<button data-v="${k}"><b style="font-family:${esc(f[1])}">Aa</b>${f[0]}</button>`).join('');
@@ -91,6 +92,8 @@ export function initLook() {
   $('hue').oninput = (e) => { prefs.palette = 'own'; setPref('hue', +e.target.value); applyLook(); show(); };
   $('size').oninput = (e) => { setPref('size', +e.target.value); show(); };
   $('lineGap').oninput = (e) => { setPref('lineGap', +e.target.value); show(); };
+  $('pieces').onchange = (e) => { setPref('pieces', e.target.checked ? 'on' : 'off'); show(); };
+  $('pieceMb').oninput = (e) => { setPref('pieceMb', +e.target.value); show(); };
   for (const k of ['follow', 'gentle', 'autoOpen']) $(k).onchange = (e) => setPref(k, e.target.checked);
   $('resetLook').onclick = () => { for (const k of LOOK) setPref(k, DEFAULTS[k]); show(); };
   const pv = ['The harbour lights are humming low', 'And every boat is drifting home'];
@@ -100,5 +103,8 @@ export function initLook() {
     $('hue').value = prefs.hue; $('size').value = prefs.size; $('lineGap').value = prefs.lineGap;
     $('sizeOut').textContent = Math.round(prefs.size * 100) + '%'; $('gapLnOut').textContent = Math.round(prefs.lineGap * 100) + '%';
     for (const k of ['follow', 'gentle', 'autoOpen']) $(k).checked = prefs[k];
+    $('pieces').checked = piecesOn(); $('pieceBox').hidden = !piecesOn(); $('pieceMb').value = prefs.pieceMb;
+    const sec = prefs.pieceMb * 1048576 / 16200;                                 // a YouTube song is about 130 kbit/s
+    $('pieceOut').textContent = `${prefs.pieceMb} MB, about ${sec < 100 ? Math.round(sec / 5) * 5 + ' seconds' : (sec / 60).toFixed(1).replace('.0', '') + ' minutes'} of a song`;
   }
 }

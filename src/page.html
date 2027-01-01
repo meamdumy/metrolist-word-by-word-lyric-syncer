@@ -209,6 +209,8 @@
       <label class="switch"><span>Follow the song<small>Keep the line being sung in view</small></span><input type="checkbox" id="follow"></label></div>
     <div class="group"><h3>This device</h3>
       <label class="switch"><span>Go easy<small>Uses about half the power, so songs take about twice as long</small></span><input type="checkbox" id="gentle"></label>
+      <label class="switch"><span>Work in small pieces<small>PIECESNOTE</small></span><input type="checkbox" id="pieces"></label>
+      <div id="pieceBox"><label class="range"><span>Size of each cut <output id="pieceOut"></output></span><input type="range" id="pieceMb" min="0.5" max="8" step="0.5"></label><p class="note">Smaller cuts need less memory. Bigger ones have fewer joins.</p></div>
       <label class="switch"><span>Open a song as soon as it’s ready</span><input type="checkbox" id="autoOpen"></label></div>
     <button class="btn" id="resetLook" style="justify-self:start">Back to the original look</button>
   </div>

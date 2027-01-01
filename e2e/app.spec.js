@@ -44,6 +44,34 @@ test('nothing is cut off, from the smallest phone to a wide screen', async ({ pa
   for (const w of [320, 360, 390, 430, 600, 768, 1021, 1366, 1920]) { await page.setViewportSize({ width: w, height: 800 }); expect(await cut(), `home at ${w}`).toEqual([]); }
 });
 
+test('a song in pieces is the same sound as the whole song', async ({ page }) => {
+  // Catch what the listening model is given, both ways.
+  await page.addInitScript(() => { window.heard = []; window.Worker = class { postMessage(m) { if (m.audio) window.heard.push(Float32Array.from(m.audio)); setTimeout(() => this.onmessage({ data: { type: 'done', words: [{ text: 'la', start: 1, end: 2 }] } }), 50); } terminate() {} }; });
+  const n = 44100 * 18, wav = Buffer.alloc(44 + n * 4); wav.write('RIFF', 0); wav.writeUInt32LE(36 + n * 4, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(2, 22); wav.writeUInt32LE(44100, 24); wav.writeUInt32LE(176400, 28); wav.writeUInt16LE(4, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(n * 4, 40);
+  for (let i = 0; i < n; i++) { const v = Math.round(9000 * Math.sin(i * i / 4e8 + i / 30)); wav.writeInt16LE(v, 44 + i * 4); wav.writeInt16LE(v, 46 + i * 4); }
+  const notes = [];
+  for (const on of [false, true]) {
+    await page.goto('/'); await page.evaluate(() => document.getElementById('openLook').click());
+    await page.locator('#pieces').setChecked(on, { force: true });
+    if (on) { await page.locator('#pieceMb').fill('0.5'); await expect(page.locator('#pieceOut')).toContainText('0.5 MB'); }
+    await page.locator('#dLook [data-close]').click();
+    await page.evaluate(() => { new MutationObserver(() => { const t = document.querySelector('.job .note'); if (t && /piece/.test(t.textContent)) window.saw = t.textContent; }).observe(document.getElementById('jobs'), { childList: true, subtree: true, characterData: true }); });
+    await page.locator('#files').setInputFiles({ name: 'A - Tone.wav', mimeType: 'audio/wav', buffer: wav });
+    await expect(page.locator('#song')).toBeVisible();
+    notes.push(await page.evaluate(() => window.saw || '')); if (!on) await page.evaluate(() => { sessionStorage.whole = JSON.stringify([...window.heard[0]].filter((_, i) => i % 7 === 0).map((x) => +x.toFixed(4))); sessionStorage.n = window.heard[0].length; });
+  }
+  expect(notes[0]).toBe(''); expect(notes[1]).toMatch(/piece \d of [67]/);
+  const d = await page.evaluate(() => { const a = JSON.parse(sessionStorage.whole), b = window.heard[0]; let worst = 0; a.forEach((v, i) => { worst = Math.max(worst, Math.abs(v - (b[i * 7] || 0))); }); return { worst, length: Math.abs(b.length - +sessionStorage.n) }; });
+  expect(d.length).toBeLessThan(16); expect(d.worst).toBeLessThan(0.02);
+});
+
+test('a phone that ran out of memory is told, switched to pieces, and offered another try', async ({ page }) => {
+  const crash = async (pieces) => { await page.goto('about:blank'); await page.addInitScript((p) => { if (!sessionStorage.getItem('d' + p)) { sessionStorage.setItem('d' + p, '1'); localStorage.setItem('wlf.trying', JSON.stringify({ title: 'Long Song', url: 'https://youtu.be/abc123', name: '', pieces: p })); } }, pieces); await page.goto('/'); };
+  await crash(0); await expect(page.locator('.toast')).toContainText('ran out of memory'); await expect(page.locator('.toast')).toContainText('1 MB pieces'); await expect(page.locator('.toast').getByRole('button', { name: 'Try again' })).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('wlf.prefs')).overflowed)).toBe(true);
+  await crash(1); await expect(page.locator('.toast')).toContainText('0.5 MB pieces');
+});
+
 test('a long title never pushes the page wider while a song is worked on', async ({ page }) => {
   await page.addInitScript(() => { window.Worker = class { postMessage() { setTimeout(() => this.onmessage({ data: { type: 'download', loaded: 1e6, total: 41e6 } }), 100); } terminate() {} }; });
   const wav = Buffer.alloc(44 + 96000); wav.write('RIFF', 0); wav.writeUInt32LE(96036, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(96000, 40);

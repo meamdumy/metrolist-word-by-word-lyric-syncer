@@ -4,7 +4,7 @@ import { prefs, setPref } from './prefs.js';
 import { rowsOf, lengthOf, loadSound, persist } from './store.js';
 import { startOf, problems } from '../rows.js';
 import { tune } from './sample.js';
-import { decode, peaksOf } from './work.js';
+import { shapeOf } from './work.js';
 
 const el = $('audio'), cv = $('wave').firstElementChild, ctx = cv.getContext('2d');
 let doc = null, url = '', at = 0, playing = false, last = 0, raf = 0, loop = null, flags = [];
@@ -28,7 +28,7 @@ export async function open(d) {
 }
 function setBlob(blob) {
   url = URL.createObjectURL(blob); el.src = url; el.preservesPitch = true; el.playbackRate = prefs.rate;
-  if (!doc.peaks) { const d = doc; decode(blob, 16000).then((ab) => { d.peaks = peaksOf(ab.getChannelData(0)); d.length = ab.duration; persist(d); if (doc === d) show(); }).catch(() => {}); }
+  if (!doc.peaks) { const d = doc; shapeOf(blob).then((s) => { d.peaks = s.peaks; d.length = s.length; persist(d); if (doc === d) show(); }).catch(() => {}); }
 }
 /** Add (or swap) the sound of the open song. */
 export async function attach(blob) {

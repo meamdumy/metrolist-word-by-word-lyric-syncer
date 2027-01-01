@@ -40,11 +40,12 @@ try {
   // YouTube may turn a data centre away; either the sound arrives or the app says so in plain words.
   const told = await until(() => page.evaluate(() => { const t = document.querySelector('.toast p'), j = document.querySelector('.job .note'); return (t && t.textContent) || (j && !/^Getting the sound from|^$/.test(j.textContent) && 'sound received: ' + j.textContent); }), 'YouTube answered inside the app', 100); console.log('     ' + told); shot('5-youtube');
   await page.evaluate(() => { const b = document.querySelector('.job button'); if (b) b.click(); document.querySelectorAll('.toast').forEach((t) => t.remove()); });
-  if (process.argv[3]) {                                          // real listening with the smallest model, on a song handed over by another app
-    adb('push', process.argv[3], '/data/local/tmp/clip.wav'); sh(`run-as ${APP} mkdir -p files/site/shared`); sh(`run-as ${APP} cp /data/local/tmp/clip.wav files/site/shared/clip.wav`);
+  if (process.argv[3]) {                                          // real listening with the smallest model, on a song handed over by another app and worked on in pieces
+    adb('push', process.argv[3], '/data/local/tmp/clip.m4a'); sh(`run-as ${APP} mkdir -p files/site/shared`); sh(`run-as ${APP} cp /data/local/tmp/clip.m4a files/site/shared/clip.m4a`);
     const t = Date.now(); await until(() => page.evaluate(() => !document.querySelector('.job')), 'the last song is put away', 20);
-    await page.evaluate(() => { wlfFile('/shared/clip.wav', 'Someone - Harbour.wav', 'audio/wav'); return 1; }); await wait(6000); shot('6-listening');
-    await until(() => page.evaluate(() => !document.getElementById('song').hidden), 'it listens and opens the song', 240); console.log(`     in ${Math.round((Date.now() - t) / 1000)} s: ` + await page.evaluate(() => [...document.querySelectorAll('#sheet .ln p')].map((x) => x.innerText.replace(/\s+/g, ' ')).join(' / '))); await wait(600); shot('7-song');
+    await page.evaluate(() => { const r = document.getElementById('pieceMb'); r.value = 0.5; r.dispatchEvent(new Event('input')); window.saw = []; new MutationObserver(() => { const t = document.querySelector('.job .note'); if (t && /piece/.test(t.textContent) && !window.saw.includes(t.textContent)) window.saw.push(t.textContent); }).observe(document.getElementById('jobs'), { childList: true, subtree: true, characterData: true }); wlfFile('/shared/clip.m4a', 'Someone - Harbour.m4a', 'audio/mp4'); return 1; }); await wait(6000); shot('6-listening');
+    await until(() => page.evaluate(() => !document.getElementById('song').hidden), 'it listens and opens the song', 420); console.log(`     in ${Math.round((Date.now() - t) / 1000)} s: ` + await page.evaluate(() => [...document.querySelectorAll('#sheet .ln p')].map((x) => x.innerText.replace(/\s+/g, ' ')).join(' / '))); await wait(600); shot('7-song');
+    const saw = await page.evaluate(() => window.saw); console.log('     ' + saw.join(' | ')); ok(saw.length > 1, 'it worked in pieces, as phones do');
     ok(await page.evaluate(() => /every boat is drifting home/i.test(document.getElementById('sheet').innerText)), 'and heard the words'); await wait(1500);
   }
   const engine = sh(`run-as ${APP} sh -c 'ls files/site; ls files/updates 2>/dev/null'`); console.log(engine);

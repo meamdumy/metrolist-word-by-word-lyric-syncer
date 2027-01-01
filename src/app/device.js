@@ -15,6 +15,8 @@ export const hwReady = (async () => {
   } catch { /* no WebGPU */ }
   hw.checked = true; emit('hw');
 })();
+/** Work on songs in 1 MB pieces? The user's choice, otherwise wherever memory tends to run out. */
+export const inPieces = () => (prefs.pieces === 'auto' ? phone || prefs.overflowed || navigator.deviceMemory <= 2 : prefs.pieces === 'on');
 /** The graphics card failed mid-song: use the processor from here on. */
 export function noGpu() { hw.gpu = hw.f16 = false; emit('hw'); }
 

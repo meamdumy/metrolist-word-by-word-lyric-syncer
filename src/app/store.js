@@ -84,6 +84,16 @@ export const flush = () => { for (const d of docs) if (timers.has(d.id)) save(d)
 addEventListener('pagehide', flush);
 document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
 
+/** The song being worked on, kept until it's done, so it can be tried again if the device gives up partway. */
+const TRYING = 'wlf.trying';
+export const trying = {
+  start(j, pieces) { try { localStorage.setItem(TRYING, JSON.stringify({ title: j.title, url: j.url || '', name: j.name || '', pieces })); } catch { return; } if (j.blob && j.blob.size < KEEP) ask('sound', 'readwrite', (s) => s.put({ id: '~trying', audio: j.blob })).catch(() => {}); },
+  stop() { try { localStorage.removeItem(TRYING); } catch { /* nothing kept */ } ask('sound', 'readwrite', (s) => s.delete('~trying')).catch(() => {}); },
+  /** What was being worked on when the page died, if it did. */
+  async left() { let t; try { t = JSON.parse(localStorage.getItem(TRYING)); localStorage.removeItem(TRYING); } catch { return null; } if (!t) return null; const s = await ask('sound', 'readonly', (x) => x.get('~trying')).catch(() => null); return { ...t, blob: (s && s.audio) || null }; },
+};
+addEventListener('pagehide', () => { try { localStorage.removeItem(TRYING); } catch { /* fine */ } });     // closed on purpose, not run out of memory
+
 /** The sound is only read from disk when a song is opened. */
 export async function loadSound(d) {
   if (d.audio || !d.hasAudio) return d.audio;
