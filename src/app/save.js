@@ -43,7 +43,7 @@ function show() {
   $('formats').querySelectorAll('input').forEach((i) => { i.checked = i.value === prefs.format; });
   if (document.activeElement !== $('fileName')) $('fileName').value = prefs.fileName;
   $('lrcOpts').hidden = !lrc; showExt(prefs.lrcExt); showPrec(prefs.precision); $('tags').checked = prefs.tags;
-  $('saveFile').title = nameOf(doc); $('shareFile').hidden = !canShare();
+  $('saveAs').textContent = nameOf(doc); $('shareFile').hidden = !canShare();
   const n = docs.filter((x) => !x.sample).length; $('saveAll').hidden = n < 2; $('saveAll').textContent = `Save all ${n} songs`;
 }
 export function initSave() {
