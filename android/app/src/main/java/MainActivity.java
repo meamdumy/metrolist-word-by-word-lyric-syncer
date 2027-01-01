@@ -1,6 +1,7 @@
 package io.github.meamdumy.lyricfetcher;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
@@ -258,7 +259,9 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("window.wlfBack ? wlfBack() : false", r -> { if (!"true".equals(r)) moveTaskToBack(true); });
     }
 
+    /** Android 12 and older; newer ones use the callback registered in onCreate. */
     @Override
+    @SuppressLint("GestureBackNavigation")
     @SuppressWarnings("deprecation")
     public void onBackPressed() { back(); }
 

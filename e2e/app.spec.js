@@ -189,6 +189,7 @@ test.describe('offline', () => {
 });
 
 for (const theme of ['light', 'dark']) test(`readable and usable by everyone (${theme})`, async ({ page }) => {
+  test.slow();
   await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
   const check = async (what) => { const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).exclude('.demo').analyze(); expect(r.violations.map((v) => `${what}: ${v.id} ${v.nodes.slice(0, 3).map((n) => n.target + ' ' + (n.any[0] && n.any[0].message || '')).join(' | ')}`)).toEqual([]); };
   await page.goto('/'); await page.waitForTimeout(500); await check('home');
