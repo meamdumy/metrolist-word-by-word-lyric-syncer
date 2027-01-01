@@ -29,7 +29,7 @@ test('home says what it is for and fits the screen', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Word-by-word lyrics for Metrolist');
   await expect(page.locator('#usingText')).not.toHaveText('…'); await expect(page.locator('#usingNote')).toContainText('download');
-  await page.getByLabel('Sung in').selectOption({ label: 'Spanish' });
+  await page.locator('#lang').selectOption({ label: 'Spanish' }); await expect(page.locator('#langName')).toHaveText('Spanish');
   expect(await fits(page)).toBe(true);
 });
 
