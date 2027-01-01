@@ -44,6 +44,17 @@ test('nothing is cut off, from the smallest phone to a wide screen', async ({ pa
   for (const w of [320, 360, 390, 430, 600, 768, 1021, 1366, 1920]) { await page.setViewportSize({ width: w, height: 800 }); expect(await cut(), `home at ${w}`).toEqual([]); }
 });
 
+test('a long title never pushes the page wider while a song is worked on', async ({ page }) => {
+  await page.addInitScript(() => { window.Worker = class { postMessage() { setTimeout(() => this.onmessage({ data: { type: 'download', loaded: 1e6, total: 41e6 } }), 100); } terminate() {} }; });
+  const wav = Buffer.alloc(44 + 96000); wav.write('RIFF', 0); wav.writeUInt32LE(96036, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(96000, 40);
+  await page.goto('/'); await page.locator('#files').setInputFiles({ name: 'HOMESICKWANDERLUST AND ALSO A VERY LONG TITLE THAT KEEPS GOING.wav', mimeType: 'audio/wav', buffer: wav });
+  await expect(page.locator('.job .note')).toContainText('Only needed once');
+  for (const w of [320, 360, 393, 412, 600, 820, 1366]) {
+    await page.setViewportSize({ width: w, height: 800 });
+    expect(await page.evaluate(() => [...document.querySelectorAll('.job, .job *, #steps p, .hero *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest('.demo')).map((e) => e.className || e.tagName)), `at ${w}`).toEqual([]);
+  }
+});
+
 test('sample plays and words fill in', async ({ page }) => {
   await page.goto('/#sample');
   await expect(page.locator('.ln')).toHaveCount(6);
