@@ -385,6 +385,7 @@ kbd { font: 600 13px/1 var(--mono); background: var(--card); border-radius: 7px;
   .dock .tools { grid-column: 3; min-width: 0; }
   .dock .tools .btn { padding-inline: 12px; white-space: nowrap; }
   #copy svg, #openSave span, #addAudio, #views { display: none; }
+  .at-home #jobPill { display: none; }                /* the song's card is right there */
   body:not(.at-home) .brand { display: none; } body:not(.at-home) .top nav { margin-left: auto; }
   .tapping .tools, .tapping .clock { display: none; }
   .tapping .play { grid-row: 2; }

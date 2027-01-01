@@ -30,19 +30,27 @@ try {
   console.log(env); ok(env.app && env.secure && env.opfs && env.status.ok, 'the page, its storage and the helper work'); ok(env.wide <= 0, 'it fits the screen');
   await page.evaluate(() => document.getElementById('sample').click()); await until(() => page.evaluate(() => !!document.getElementById('audio').src), 'the sample has sound');
   await page.evaluate(() => document.querySelectorAll('.at')[1].click()); await until(() => page.evaluate(() => document.querySelectorAll('.ln')[1].querySelectorAll('.sung').length > 1), 'it plays and words fill in', 15); shot('2-sample');
-  await page.evaluate(() => { document.getElementById('play').click(); document.querySelectorAll('.w')[3].click(); }); await wait(700); shot('3-word');
+  await page.evaluate(() => { document.getElementById('play').click(); document.querySelectorAll('#sheet .w')[3].click(); }); await wait(700); ok(await page.evaluate(() => !document.getElementById('pop').hidden), 'a pressed word opens its menu'); shot('3-word');
   sh('input keyevent 4'); await until(() => page.evaluate(() => document.getElementById('pop').hidden), 'Back closes the menu', 10);
   sh('input keyevent 4'); await until(() => page.evaluate(() => document.getElementById('song').hidden), 'Back goes home', 10);
   ok(await page.evaluate(() => wlfApp.save('Lyrics test.txt', 'hello')), 'a file is saved'); ok(sh('ls /sdcard/Download').includes('Lyrics test.txt'), 'and it is in Downloads');
   sh(`am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'https://music.youtube.com/watch?v=NXeAMPea3zk' -n ${APP}/.MainActivity`);
   await until(() => page.evaluate(() => document.querySelector('.job') || document.querySelector('.toast')), 'a shared link starts a song', 20); await wait(1500); shot('4-shared');
-  const told = await until(() => page.evaluate(() => { const t = document.querySelector('.toast p'), j = document.querySelector('.job .note'); return (t && t.textContent) || (j && /Getting the|Listening|Opening the/.test(j.textContent) && j.textContent); }), 'YouTube answered', 90); console.log('     ' + told);
-  await wait(4000); shot('5-working'); ok(sh(`dumpsys activity services ${APP}`).includes('WorkService') || !(await page.evaluate(() => !!document.querySelector('.job'))), 'it keeps working in the background');
-  const stop = await page.evaluate(() => { const b = document.querySelector('.job button'); if (b) b.click(); return !!b; }); console.log('     stopped: ' + stop);
+  await wait(1500); ok(sh(`dumpsys activity services ${APP}`).includes('WorkService'), 'it keeps working in the background');
+  // YouTube may turn a data centre away; either the sound arrives or the app says so in plain words.
+  const told = await until(() => page.evaluate(() => { const t = document.querySelector('.toast p'), j = document.querySelector('.job .note'); return (t && t.textContent) || (j && !/^Getting the sound from|^$/.test(j.textContent) && 'sound received: ' + j.textContent); }), 'YouTube answered inside the app', 100); console.log('     ' + told); shot('5-youtube');
+  await page.evaluate(() => { const b = document.querySelector('.job button'); if (b) b.click(); document.querySelectorAll('.toast').forEach((t) => t.remove()); });
+  if (process.argv[3]) {                                          // real listening with the smallest model, on a song handed over by another app
+    adb('push', process.argv[3], '/data/local/tmp/clip.wav'); sh(`run-as ${APP} mkdir -p files/site/shared`); sh(`run-as ${APP} cp /data/local/tmp/clip.wav files/site/shared/clip.wav`);
+    const t = Date.now(); await until(() => page.evaluate(() => !document.querySelector('.job')), 'the last song is put away', 20);
+    await page.evaluate(() => { wlfFile('/shared/clip.wav', 'Someone - Harbour.wav', 'audio/wav'); return 1; }); await wait(6000); shot('6-listening');
+    await until(() => page.evaluate(() => !document.getElementById('song').hidden), 'it listens and opens the song', 240); console.log(`     in ${Math.round((Date.now() - t) / 1000)} s: ` + await page.evaluate(() => [...document.querySelectorAll('#sheet .ln p')].map((x) => x.innerText.replace(/\s+/g, ' ')).join(' / '))); await wait(600); shot('7-song');
+    ok(await page.evaluate(() => /harbou?r lights/i.test(document.getElementById('sheet').innerText)), 'and heard the words'); await wait(1500);
+  }
   const engine = sh(`run-as ${APP} sh -c 'ls files/site; ls files/updates 2>/dev/null'`); console.log(engine);
   const lib = sh(`pm path ${APP}`).trim().replace('package:', '').replace('base.apk', 'lib/x86_64/libqjs.so'); ok(sh(`run-as ${APP} ${lib} -e 'console.log(6*7)'`).includes('42'), 'the JavaScript engine runs');
   sh(`am force-stop ${APP}`); sh(`am start -W -n ${APP}/.MainActivity`); await connect(); ok(true, 'it opens again');
-  sh('settings put system user_rotation 1; settings put system accelerometer_rotation 0'); await wait(2500); shot('6-sideways'); ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'it fits sideways');
+  sh('settings put system user_rotation 1; settings put system accelerometer_rotation 0'); await wait(2500); shot('8-sideways'); ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'it fits sideways');
   console.log('ALL OK');
 } catch (e) { console.error(e); shot('failed'); console.log(sh('logcat -d -t 400 *:W').split('\n').filter((l) => /lyric|python|chromium|AndroidRuntime/i.test(l)).slice(-60).join('\n')); process.exitCode = 1; }
 finally { if (ws) ws.close(); }
