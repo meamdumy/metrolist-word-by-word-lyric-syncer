@@ -311,7 +311,7 @@ dialog::backdrop { background: oklch(.1 .03 var(--nh) / .55); }
 .faces button { background: var(--card); border-radius: 16px; padding: 12px 8px; text-align: center; font-size: 15px; color: var(--soft); }
 .faces button b { display: block; font-size: 27px; line-height: 1.2; color: var(--ink); font-weight: 700; }
 .faces button[aria-pressed='true'] { background: var(--wash); box-shadow: inset 0 0 0 2px var(--fill); }
-.preview { background: var(--card); border-radius: 18px; padding: 14px 18px; font: 600 calc(22px * var(--lyric))/1.3 var(--lyricface); letter-spacing: -.012em; display: grid; gap: calc(8px * var(--gap)); min-height: 112px; align-content: center; }
+.preview { background: var(--card); border-radius: 18px; padding: 20px 18px; font: 600 calc(22px * var(--lyric))/1.3 var(--lyricface); letter-spacing: -.012em; display: grid; gap: calc(8px * var(--gap)); }
 pre.eg { margin: 0; background: var(--card); border-radius: 16px; padding: 14px 18px; font: 500 13.5px/1.7 var(--mono); overflow-x: auto; min-height: 110px; max-height: 170px; }
 .keys { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 18px; align-items: baseline; }
 kbd { font: 600 13px/1 var(--mono); background: var(--card); border-radius: 7px; padding: 5px 8px; box-shadow: 0 1.5px 0 var(--press); white-space: nowrap; display: inline-block; }
