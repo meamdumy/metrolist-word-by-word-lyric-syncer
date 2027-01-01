@@ -42,7 +42,7 @@ export function say(msg, opts = {}) {
 
 export const hush = () => { if (toastEl) toastEl.remove(); };
 
-export function openDialog(id) { const d = $(id); if (!d.open) d.showModal(); return d; }
+export function openDialog(id) { const d = $(id); if (!d.open) { d.showModal(); const h = d.querySelector('h2'); h.tabIndex = -1; h.focus({ preventScroll: true }); } return d; }
 export function closeDialogs() { document.querySelectorAll('dialog[open]').forEach((d) => d.close()); }
 document.addEventListener('click', (e) => {
   const d = e.target.closest('dialog');

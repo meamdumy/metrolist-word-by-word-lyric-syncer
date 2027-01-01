@@ -155,6 +155,7 @@ async function takeName(q) {
 }
 function results(ul, list, currentId, pick) {
   ul.innerHTML = list.map((c, i) => `<li><button data-i="${i}" aria-current="${c.id === currentId}"><b>${esc(c.title)}</b><small>${esc(c.artist)}${c.length ? ' · ' + clock(c.length) : ''}${c.times ? '' : ' · no times'}</small>${c.fit != null ? `<span class="fit">${Math.round(c.fit * 100)}%</span>` : ''}</button></li>`).join('');
+  ul.hidden = !list.length;
   ul.onclick = (e) => { const b = e.target.closest('button'); if (b) pick(list[+b.dataset.i]); };
 }
 $('intake').onsubmit = (e) => {
@@ -189,7 +190,7 @@ $('pasteGo').onclick = () => {
   const text = $('pasteText').value; if (!text.trim()) { say('There’s nothing here yet.'); return; }
   if (pasteFor) {
     const syn = C.parseSynced(text), lines = syn ? syn.lines : C.parseLyrics(text); if (!lines.length) { say('No lyrics were found in that.'); return; }
-    const found = useLyrics(pasteFor, { label: 'Lyrics you pasted', lines, times: syn && syn.times }); closeDialogs(); $('pasteText').value = '';
+    const found = useLyrics(pasteFor, { label: 'lyrics you pasted', lines, times: syn && syn.times }); closeDialogs(); $('pasteText').value = '';
     say(found < .3 ? `Only ${Math.round(found * 100)}% of these words were heard. Are they for this song?` : 'Lyrics lined up', { act: 'Undo', do: () => undo(pasteFor) });
   } else { const d = fromText(text, 'Pasted lyrics'); if (!d) { say('No lyrics were found in that.'); return; } addDoc(d); $('pasteText').value = ''; go(d.id); }
 };
@@ -212,7 +213,8 @@ function showSong() {
   const m = s.match;
   $('sumLyrics').textContent = m ? `${Math.round(s.found * 100)}% heard` : '';
   $('matchNote').innerHTML = m ? `Using ${esc(m.label)}.${doc.how ? ` Heard by ${esc(doc.how)}.` : ''}` : doc.sample ? 'The sample’s lyrics aren’t in any database. With your own song, its real lyrics appear here.' : heardKind ? 'These are the words as they were heard. Find the real lyrics to correct them.' : 'Find another version, or paste your own.';
-  if (document.activeElement !== $('findText') && $('findText')._for !== doc.id) { $('findText').value = `${doc.artist && !doc.sample ? doc.artist + ' ' : ''}${doc.title}`; $('findText')._for = doc.id; $('findNote').hidden = true; }
+  const ft = $('findText'), name = `${doc.artist && !doc.sample ? doc.artist + ' ' : ''}${doc.title}`;
+  if (ft._for !== doc.id || ft.value === ft._was) { if (ft._for !== doc.id) $('findNote').hidden = true; ft.value = ft._was = name; ft._for = doc.id; }
   results($('results'), doc.results || [], m && m.id, (c) => { useLyrics(doc, c); say(`Using ${c.title} by ${c.artist}`, { act: 'Undo', do: () => undo(doc) }); });
   $('dropLyrics').hidden = !m;
   const fx = m && !lyr ? C.lyricFixes(R.heardWords(s.heard), m.lines) : null; $('fixWords').hidden = !fx || !fx.changed; if (fx && fx.changed) { $('fixWords').textContent = `Fix ${plural(fx.changed, 'misheard word')}`; $('fixWords').onclick = () => commit(doc, { heard: R.applyFixes(doc.state.heard, fx.texts) }, { say: `Fixed ${plural(fx.changed, 'word')}` }); }
@@ -239,7 +241,7 @@ function regroup() {
 on('doc', (d) => { if (d === doc) showSong(); }); on('pref', () => { if (doc) { showRules(); if (view === 'file') $('file').value = textOf(doc); } });
 $('alert').onclick = (e) => { const b = e.target.closest('[data-do]'); if (!b) return; const k = b.dataset.do; if (k === 'next') { if (view !== 'sheet') { view = 'sheet'; showSong(); } Sheet.nextProblem(); } else if (k === 'tap') Sheet.startTap(); else if (k === 'add') $('audioPick').click(); else commit(doc, { [doc.state.on === 'lyrics' && doc.state.lyrics ? 'lyrics' : 'heard']: rowsOf(doc).filter((r) => r.src !== 'guess' || r.ok) }, { say: 'Guessed lines removed' }); };
 for (const k of ['title', 'artist']) {
-  $(k).oninput = () => { if (!doc) return; doc[k] = $(k).value.trim() || (k === 'title' ? 'Untitled' : ''); persist(doc); if (view === 'file') $('file').value = textOf(doc); };
+  $(k).oninput = () => { if (!doc) return; doc[k] = $(k).value.trim() || (k === 'title' ? 'Untitled' : ''); persist(doc); showSong(); if (view === 'file') $('file').value = textOf(doc); };
   $(k).onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
 }
 $('undo').onclick = () => undo(doc); $('redo').onclick = () => redo(doc);
@@ -319,6 +321,8 @@ window.wlfOpen = (text) => { const u = linkIn(text); go(''); if (u) takeLink(u);
 window.wlfFile = async (url, name, type) => { const b = await (await fetch(url)).blob(); takeFiles([new File([b], name, { type })]); };                                       // …and shared files
 window.wlfBack = () => { if (!$('pop').hidden) Sheet.closePop(); else if (document.querySelector('dialog[open]')) closeDialogs(); else if (document.body.classList.contains('adjusting')) adjust(false); else if (Sheet.tapping()) Sheet.endTap(); else if (doc) go(''); else return false; return true; };
 if ('launchQueue' in window) launchQueue.setConsumer(async (p) => { if (p.files && p.files.length) takeFiles(await Promise.all(p.files.map((f) => f.getFile()))); });
+let touched = false;
+for (const e of ['pointerdown', 'keydown', 'dragenter', 'change', 'paste']) addEventListener(e, () => { touched = true; }, { capture: true, once: true });
 async function offline() {
   if (!('serviceWorker' in navigator) || onHelper || app || location.protocol === 'file:') return;
   const had = navigator.serviceWorker.controller;
@@ -326,7 +330,7 @@ async function offline() {
   // The service worker lets the processor path use every core. Without a graphics card that matters a lot, so on
   // the very first visit the page quietly reloads itself once, before anything has been started.
   await hwReady;
-  if (!had && !self.crossOriginIsolated && !hw.gpu && !sessionStorage.getItem('cores') && !jobs.length && !doc && !$('intakeText').value) { sessionStorage.setItem('cores', '1'); location.reload(); }
+  if (!had && !self.crossOriginIsolated && !hw.gpu && !touched && !sessionStorage.getItem('cores') && !jobs.length && !doc && !$('intakeText').value) { sessionStorage.setItem('cores', '1'); location.reload(); }
 }
 
 /* ---------- start ---------- */

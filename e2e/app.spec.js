@@ -9,6 +9,7 @@ const LYRICS = [{ id: 7, trackName: 'Silver Sea', artistName: 'The Testers', dur
 const test = base.extend({
   page: async ({ page }, use) => {
     const errors = [];
+    await page.addInitScript(() => sessionStorage.setItem('cores', '1'));          // no one-time reload in the middle of a test
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route('https://lrclib.net/**', (r) => r.fulfill({ json: /nothing/.test(r.request().url()) ? [] : LYRICS, headers: { 'access-control-allow-origin': '*' } }));
     await use(page);
@@ -45,15 +46,15 @@ test('sample plays and words fill in', async ({ page }) => {
 test('fix, retime, split and join words, with undo', async ({ page }) => {
   await openFile(page);
   expect(await sheet(page)).toEqual(['We sale the silva sea', 'Nobody cares']);
-  await page.locator('.w', { hasText: 'sale' }).click();
+  await page.locator('#sheet .w', { hasText: 'sale' }).click();
   await page.locator('#popText').fill('sail'); await page.locator('#popText').press('Enter');
   expect((await sheet(page))[0]).toBe('We sail the silva sea');
-  await page.locator('.w', { hasText: 'silva' }).click();
+  await page.locator('#sheet .w', { hasText: 'silva' }).click();
   await page.getByRole('button', { name: 'Later by 0.05 seconds' }).click();
   await expect(page.locator('#popTime')).toHaveValue('0:01.75');
   await page.getByRole('button', { name: 'Start a new line here' }).click();
   expect(await sheet(page)).toEqual(['We sail the', 'Silva sea', 'Nobody cares']);
-  await page.locator('.more').nth(1).click();
+  await page.locator('#sheet .more').nth(1).click();
   await page.getByRole('button', { name: 'Join to the line above' }).click();
   expect(await sheet(page)).toHaveLength(2);
   for (let i = 0; i < 4; i++) await page.locator('#undo').click();
@@ -61,11 +62,12 @@ test('fix, retime, split and join words, with undo', async ({ page }) => {
   await expect(page.locator('#undo')).toBeDisabled();
 });
 
-test('the text for Metrolist has a time on every word', async ({ page }) => {
+test('the text for Metrolist has a time on every word', async ({ page, isMobile }) => {
   await openFile(page);
-  await page.locator('#views [data-view=file]').click();
+  if (!isMobile) await page.locator('#views [data-view=file]').click();
   const want = '[00:01.00] <00:01.00>We <00:01.200>sale <00:01.500>the <00:01.700>silva <00:02.100>sea\n[00:03.40] <00:03.40>Nobody <00:03.800>cares\n';
-  await expect(page.locator('#file')).toHaveValue(want);
+  if (!isMobile) { await expect(page.locator('#file')).toHaveValue(want); return; }
+  await page.locator('#openSave').click(); expect(await page.locator('#saveEg').textContent()).toBe(want);   // phones see it when saving
 });
 
 test('copy for Metrolist', async ({ page, browserName }) => {
@@ -116,7 +118,7 @@ test('tapping times in', async ({ page, isMobile }) => {
 test('songs are still there after a reload, with their edits', async ({ page }) => {
   await openFile(page);
   await page.locator('#title').fill('My name'); await page.locator('#title').press('Enter');
-  await page.locator('.w', { hasText: 'silva' }).click(); await page.getByRole('button', { name: 'Remove this word' }).click();
+  await page.locator('#sheet .w', { hasText: 'silva' }).click(); await page.getByRole('button', { name: 'Remove this word' }).click();
   await page.waitForTimeout(700);
   await page.reload();
   await expect(page.locator('#title')).toHaveValue('My name');
@@ -188,14 +190,14 @@ for (const theme of ['light', 'dark']) test(`readable and usable by everyone (${
   await page.goto('/'); await page.waitForTimeout(500); await check('home');
   for (const [b, d] of [['#openLook', 'look'], ['#openModels', 'models'], ['#openHelp', 'help'], ['#openPaste', 'paste']]) { await page.locator(b).click(); await page.waitForTimeout(200); await check(d); await page.keyboard.press('Escape'); }
   await openFile(page); await check('song');
-  await page.locator('.w').nth(2).click(); await page.waitForTimeout(150); await check('word menu'); await page.keyboard.press('Escape');
+  await page.locator('#sheet .w').nth(2).click(); await page.waitForTimeout(150); await check('word menu'); await page.keyboard.press('Escape');
   await page.locator('#openSave').click(); await page.waitForTimeout(200); await check('save');
 });
 
 test('by keyboard alone', async ({ page, isMobile }) => {
   test.skip(isMobile, 'phones have no keyboard');
   await openFile(page);
-  await page.locator('.w').nth(1).focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowDown');
+  await page.locator('#sheet .w').nth(1).focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowDown');
   await expect(page.locator('.ln').nth(1).locator('.w').nth(1)).toBeFocused();
   await page.keyboard.press('Enter'); await expect(page.locator('#popText')).toBeFocused();
   await page.keyboard.press('Escape'); await expect(page.locator('#pop')).toBeHidden();

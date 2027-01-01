@@ -119,7 +119,7 @@ export function menuWord(id, k, from) {
   closePop(); sel = { id, k }; select();
   const r0 = rowsOf(doc)[here()], w0 = r0.w[k], off = () => doc.state.offset, get = () => rowsOf(doc)[here()].w[sel.k].s + off();
   openPop(from, `<div><label class="lab" for="popText">Word</label><input class="field" id="popText" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done"></div>${stepper(get())}
-    <div class="acts">${act('play', 'play', 'Play from this word')}${act('now', 'pin', 'Starts at the playhead')}${k ? act('split', 'split', 'Start a new line here') : ''}${act('cut', 'x', 'Remove this word', 'danger')}</div>`, `Edit “${w0.t}”`);
+    <div class="acts">${act('play', 'play', 'Play from this word')}${act('now', 'pin', 'Starts where the song is now')}${k ? act('split', 'split', 'Start a new line here') : ''}${act('cut', 'x', 'Remove this word', 'danger')}</div>`, `Edit “${w0.t}”`);
   const input = pop.querySelector('#popText'); input.value = w0.t;
   if (!touch) { input.focus({ preventScroll: true }); input.select(); }
   const put = wireTime(get, (t) => change(R.setWordStart(rowsOf(doc), here(), sel.k, t - off()), { key: 'time' + id + k }));
@@ -142,7 +142,7 @@ export function menuLine(id, from) {
   const off = () => doc.state.offset, get = () => R.startOf(rowsOf(doc)[here()]) + off(), i0 = here(), flag = flags.get(i0);
   openPop(from, `${flag ? `<p class="note">${WHY[flag][1]}</p>` : ''}<div><label class="lab" for="popText">Line</label><textarea class="field" id="popText" spellcheck="false" enterkeyhint="done"></textarea></div>${stepper(get())}
     <label class="switch"><span>Move every line after it too</span><input type="checkbox" id="popRest"></label>
-    <div class="acts">${flag && flag !== 'order' ? act('ok', 'check', 'It’s right, stop flagging it') : ''}${act('now', 'pin', 'Starts at the playhead')}${act('loop', 'loop', 'Repeat this line')}${i0 ? act('join', 'join', 'Join to the line above') : ''}${act('add', 'plus', 'Add a line below')}${act('cut', 'x', 'Remove this line', 'danger')}</div>`, 'Edit line');
+    <div class="acts">${flag && flag !== 'order' ? act('ok', 'check', 'It’s right, stop flagging it') : ''}${act('now', 'pin', 'Starts where the song is now')}${act('loop', 'loop', 'Repeat this line')}${i0 ? act('join', 'join', 'Join to the line above') : ''}${act('add', 'plus', 'Add a line below')}${act('cut', 'x', 'Remove this line', 'danger')}</div>`, 'Edit line');
   const input = pop.querySelector('#popText'), text0 = R.plainText(rowsOf(doc)[i0]); input.value = text0;
   if (!touch) input.focus({ preventScroll: true });
   const put = wireTime(get, (t) => { const i = here(), rows = rowsOf(doc); change(R.shiftRows(rows, i, t - off() - R.startOf(rows[i]), pop.querySelector('#popRest').checked), { key: 'line' + id }); });
@@ -177,18 +177,18 @@ export function nextProblem() {
 export function startTap() {
   closePop(); const rows = rowsOf(doc); if (!rows.length) return;
   const i = Math.max(0, now); tap = { mode: 'line', i: P.time() > starts[0] ? i : 0, k: 0 };
-  $('tapper').hidden = false; $('dock').firstElementChild.classList.add('tapping'); doc.lastKey = null; showTap();
+  $('tapper').hidden = false; $('dock').classList.add('tapping'); doc.lastKey = null; showTap();
   P.seek(Math.max(0, starts[tap.i] - 3), { play: true });
 }
 export const tapping = () => !!tap;
 export function endTap() {
-  if (!tap) return; const was = tap; tap = null; $('tapper').hidden = true; P.stop();
+  if (!tap) return; const was = tap; tap = null; $('tapper').hidden = true; $('dock').classList.remove('tapping'); P.stop();
   if (doc && was.did) { commit(doc, { [doc.state.on === 'lyrics' && doc.state.lyrics ? 'lyrics' : 'heard']: R.fitBetween(rowsOf(doc)) }, { key: 'tap' }); doc.lastKey = null; say(`${plural(was.did, 'time')} tapped in`, { act: 'Undo', do: () => undo(doc) }); }
 }
 export function setTapMode(m) { if (tap) { tap.mode = m; tap.k = 0; showTap(); } }
 function showTap() {
   const r = rowsOf(doc)[tap.i];
-  $('tap').textContent = r ? (tap.mode === 'line' ? 'Tap: ' + R.plainText(r) : `Tap: ${r.w[tap.k].t}`) : 'All done';
+  $('tap').textContent = r ? (tap.mode === 'line' ? 'Tap: ' + R.displayWords(r.w, prefs).join(' ') : `Tap: ${R.displayWords(r.w, prefs)[tap.k]}`) : 'All done';
   $('tapMode').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === tap.mode)));
   const li = list.children[tap.i]; if (li) li.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' });
 }

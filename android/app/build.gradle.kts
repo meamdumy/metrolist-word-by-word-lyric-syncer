@@ -9,11 +9,25 @@ val site = rootDir.parentFile
 val siteVersion = (JsonSlurper().parse(File(site, "package.json")) as Map<*, *>)["version"] as String
 val (major, minor, patch) = siteVersion.split(".").map { it.toInt() }
 
-// The very same page as the website, built by `npm run build`.
-val copySite = tasks.register<Sync>("copySite") {
-    from(site) { include("index.html", "whisper-worker.js", "separator-worker.js", "manifest.webmanifest", "fonts/**", "icons/**", "helper/*.py") }
-    into(layout.buildDirectory.dir("site/site"))
+/** The very same page as the website, built by `npm run build`, as an asset folder called "site". */
+abstract class CopySite : DefaultTask() {
+    @get:InputFiles abstract val files: ConfigurableFileCollection
+    @get:Internal abstract val from: DirectoryProperty
+    @get:OutputDirectory abstract val out: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val root = from.get().asFile
+        val to = out.get().asFile
+        to.deleteRecursively()
+        files.forEach { it.copyTo(File(to, "site/" + it.relativeTo(root).invariantSeparatorsPath), true) }
+    }
 }
+val copySite = tasks.register<CopySite>("copySite") {
+    from.set(site)
+    files.from(fileTree(site) { include("index.html", "whisper-worker.js", "separator-worker.js", "manifest.webmanifest", "fonts/*", "icons/*", "helper/*.py") })
+}
+androidComponents { onVariants { it.sources.assets?.addGeneratedDirectory(copySite, CopySite::out) } }
 
 android {
     namespace = "io.github.meamdumy.lyricfetcher"
@@ -34,7 +48,6 @@ android {
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     packaging { jniLibs { useLegacyPackaging = true } }          // so the small JavaScript engine is a real file that can be run
-    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("site"))
     lint { abortOnError = true; disable += listOf("SetJavaScriptEnabled", "OldTargetApi", "GradleDependency", "AndroidGradlePluginVersion") }
 }
 
@@ -46,5 +59,3 @@ chaquopy {
     }
     sourceSets { getByName("main") { srcDir("../../helper") } }
 }
-
-tasks.configureEach { if (name != "copySite" && (name.contains("Assets") || name.contains("lint", true))) dependsOn(copySite) }

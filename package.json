@@ -6,7 +6,7 @@
   "description": "Word-timed lyrics from a song, in your browser",
   "scripts": {
     "build": "node build.js",
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.js\"",
     "e2e": "playwright test"
   },
   "devDependencies": {
