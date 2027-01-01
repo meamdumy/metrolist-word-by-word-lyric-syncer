@@ -133,22 +133,29 @@ async function separate(job, eng, L, R2, where) {
   return to16k(m.vocals, 44100);
 }
 const two = (ab) => [ab.getChannelData(0), ab.getChannelData(ab.numberOfChannels > 1 ? 1 : 0)];
-const LEAD = 3;                          // the voice models like to hear a little of what came before
+/* The voice models work through a song in steps of fixed length. A piece that starts exactly on a step gives exactly what
+ * the whole song gives there, except within one window of its own two ends, so pieces overlap by that much and the
+ * doubtful ends are dropped. Lengths are in samples at 44.1 kHz and follow separator-worker.js. */
+const STEPS = { lrcgen: { step: 195840, window: 261120 }, elysy: { step: 257985, window: 343980 } };
 export async function voiceOnly(job, blob, eng) {
-  const ps = inPieces() ? await cut(blob, { size: prefs.pieceMb * PIECE, lead: LEAD, least: 12 }) : null; let out = null;
+  const SR = 44100, { step, window: win } = STEPS[eng.key], ps = inPieces() ? await cut(blob, { size: prefs.pieceMb * PIECE, lead: (2 * win + step) / SR + 0.1, least: 25 }) : null;
+  let voice = null;
   if (ps && ps.length > 1) {
-    const j = new Joiner(44100), t = new Track(ps.reduce((n, p) => n + p.seconds, 0), HZ);
+    const j = new Joiner(SR), t = new Track(ps.reduce((n, p) => n + p.seconds, 0), HZ), at16 = (n) => Math.round(n * HZ / SR);
     for (let i = 0; i < ps.length; i++) {
-      let ab; try { ab = await decode(ps[i].blob, 44100); } catch { out = null; break; }
-      const ch = two(ab), { from, at } = j.add(ch, ps[i]), v = await separate(job, eng, ch[0].slice(), ch[1].slice(), [i + 1, ps.length]);
-      // The new piece takes over during the last second they share.
-      const shared = i ? Math.min(from / 44100, 1) : 0, start = Math.round((from / 44100 - shared) * HZ), to = Math.round((at / 44100 - shared) * HZ);
-      t.blend(v.slice(Math.max(0, start)), Math.max(0, to)); out = t;
+      let ab; try { ab = await decode(ps[i].blob, SR); } catch { voice = false; break; }
+      const ch = two(ab), { from, at } = j.add(ch, ps[i]), zero = at - from;              // where this piece's first sample belongs in the song
+      const start = i ? Math.ceil(zero / step) * step : 0;                                  // the first step that begins inside it
+      const on = (x) => { if (start >= zero) return x.slice(start - zero); const y = new Float32Array(x.length + zero - start); y.set(x, zero - start); return y; };
+      const v = await separate(job, eng, on(ch[0]), on(ch[1]), [i + 1, ps.length]);
+      const good = i ? start + win : 0, a = at16(good) - at16(start), fade = Math.min(v.length - a, HZ / 20);
+      if (i) { const o = at16(good); t.n = Math.min(t.n, o + fade); t.blend(v.slice(a), o); } else t.put(v, 0);
     }
+    if (voice !== false) voice = t.done();
   }
-  if (!out) { const ch = two(await decode(blob, 44100)); out = { done: () => null, whole: await separate(job, eng, ch[0].slice(), ch[1].slice()) }; }
+  if (!voice) { const ch = two(await decode(blob, SR)); voice = await separate(job, eng, ch[0].slice(), ch[1].slice()); }
   if (workers.split) { workers.split.terminate(); delete workers.split; }          // free its memory before Whisper starts
-  return out.whole || out.done();
+  return voice;
 }
 const english = (lang) => !lang || lang === 'en';
 async function timeWords(job, doc, audio) {

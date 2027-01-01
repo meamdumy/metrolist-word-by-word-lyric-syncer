@@ -24,6 +24,7 @@ async function connect() {
   await until(() => page.evaluate(() => document.querySelector('h1') && document.getElementById('usingText').textContent !== '…'), 'home is ready');
 }
 try {
+  sh('settings put global hide_error_dialogs 1');               // the emulator's own home screen sometimes freezes and covers the app
   adb('install', '-r', process.argv[2]); sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
   sh(`am start -W -n ${APP}/.MainActivity`); await connect(); await wait(2500); shot('1-home');
   const env = await page.evaluate(async () => ({ app: !!window.wlfApp, iso: self.crossOriginIsolated, secure: isSecureContext, gpu: !!navigator.gpu, cores: navigator.hardwareConcurrency, ua: navigator.userAgent, status: await (await fetch('/status')).json(), opfs: !!(await navigator.storage.getDirectory()), using: document.getElementById('usingText').textContent + ': ' + document.getElementById('usingNote').textContent, wide: document.documentElement.scrollWidth - innerWidth }));

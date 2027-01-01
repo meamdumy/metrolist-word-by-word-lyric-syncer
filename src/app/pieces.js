@@ -192,7 +192,7 @@ export function findJoin(tail, x, guess, reach) {
 
 /** Pieces → one stretch of sound. Feed it each unpacked piece in order; it says which part is new. */
 export class Joiner {
-  constructor(rate) { this.rate = rate; this.tail = null; this.end = 0; }
+  constructor(rate) { this.rate = rate; this.tail = null; this.end = 0; this.clock = 0; this.going = false; }
   /** ch: [left, right?] of one piece. Returns {from: index where its new sound starts, at: its place in the song}. */
   add(ch, piece) {
     const x = ch[0], r = this.rate; let from = 0;
@@ -202,7 +202,8 @@ export class Joiner {
       const start = Math.round((piece.skip - gone) * r); from = Math.min(x.length, Math.max(0, start)); this.end = Math.max(0, -start);
     }
     else { const guess = Math.min(x.length, Math.round(piece.lead * r)); from = piece.exact ? guess : findJoin(this.tail, x, guess, Math.round(r * 0.12)); }
-    let at = this.end; this.end += x.length - from;
+    // Exactly cut pieces go by the clock; rounding each length would add up over a song.
+    let at = piece.exact ? Math.round(this.clock * r) : this.end; this.clock += piece.seconds || 0; this.end = at + x.length - from;
     this.tail = x.slice(Math.max(from, x.length - Math.round(r * 0.17)));
     // The last few ms of a piece are rough (nothing comes after them to work with): this piece has them too, so use its own.
     const redo = this.going ? Math.min(from, at, Math.round(r * 0.02)) : 0; this.going = true; from -= redo; at -= redo;

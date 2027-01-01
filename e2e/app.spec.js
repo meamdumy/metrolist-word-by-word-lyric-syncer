@@ -66,7 +66,7 @@ test('a song in pieces is the same sound as the whole song', async ({ page }) =>
 });
 
 test('a phone that ran out of memory is told, switched to pieces, and offered another try', async ({ page }) => {
-  const crash = async (pieces) => { await page.goto('about:blank'); await page.addInitScript((p) => { if (location.protocol !== 'http:') return; if (!sessionStorage.getItem('d' + p)) { sessionStorage.setItem('d' + p, '1'); localStorage.setItem('wlf.trying', JSON.stringify({ title: 'Long Song', url: 'https://youtu.be/abc123', name: '', pieces: p })); } }, pieces); await page.goto('/'); };
+  const crash = async (pieces) => { await page.addInitScript((p) => { if (location.protocol !== 'http:') return; if (!sessionStorage.getItem('d' + p)) { sessionStorage.setItem('d' + p, '1'); localStorage.setItem('wlf.trying', JSON.stringify({ title: 'Long Song', url: 'https://youtu.be/abc123', name: '', pieces: p })); } }, pieces); await page.goto('/'); };
   await crash(0); await expect(page.locator('.toast')).toContainText('ran out of memory'); await expect(page.locator('.toast')).toContainText('1 MB pieces'); await expect(page.locator('.toast').getByRole('button', { name: 'Try again' })).toBeVisible();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('wlf.prefs')).overflowed)).toBe(true);
   await crash(1); await expect(page.locator('.toast')).toContainText('0.5 MB pieces');
