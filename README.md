@@ -46,9 +46,9 @@ The first run sets up [yt-dlp](https://github.com/yt-dlp/yt-dlp) in a folder of 
 
 Only work on songs you have the right to use.
 
-## How it listens
+## Accuracy
 
-Pick under **Change** on the first page. Models download once and stay on your device.
+Pick under **Accuracy** on the first page. Models download once and stay on your device.
 
 | Choice | What it does | Download |
 |---|---|---|
@@ -63,7 +63,7 @@ The last two follow the methods of [LRCGen](https://github.com/final-wav/LRCGen)
 
 ## Making it yours
 
-Under *Look*: light or dark, eight colour themes or your own, five lyric typefaces, size and spacing, and how words light up. Your own list of words to hide or allow, line rules, file name pattern and format are remembered too. Besides Metrolist's format you can save `.lrc`, `.srt` (by line or by word), `.vtt`, `.ass` karaoke, `.ttml` and plain text.
+Under *Look*: light or dark, eight colour themes or your own, five lyric typefaces, size, spacing and side, and how words light up. Your own list of words to hide or allow, line rules, file name pattern and format are remembered too. Besides Metrolist's format you can save `.lrc`, `.srt` (by line or by word), `.vtt`, `.ass` karaoke, `.ttml` and plain text.
 
 ## Development
 

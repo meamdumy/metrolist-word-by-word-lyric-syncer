@@ -119,7 +119,7 @@ export function menuWord(id, k, from) {
   closePop(); sel = { id, k }; select();
   const r0 = rowsOf(doc)[here()], w0 = r0.w[k], off = () => doc.state.offset, get = () => rowsOf(doc)[here()].w[sel.k].s + off();
   openPop(from, `<div><label class="lab" for="popText">Word</label><input class="field" id="popText" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done"></div>${stepper(get())}
-    <div class="acts">${act('play', 'play', 'Play from this word')}${act('now', 'pin', 'Starts where the song is now')}${k ? act('split', 'split', 'Start a new line here') : ''}${act('cut', 'x', 'Remove this word', 'danger')}</div>`, `Edit “${w0.t}”`);
+    <div class="acts">${act('play', 'play', 'Hear it from this word')}${act('now', 'pin', 'Start it where the song is now')}${k ? act('split', 'split', 'Start a new line here') : ''}${act('cut', 'x', 'Remove this word', 'danger')}</div>`, `Edit “${w0.t}”`);
   const input = pop.querySelector('#popText'); input.value = w0.t;
   if (!touch) { input.focus({ preventScroll: true }); input.select(); }
   const put = wireTime(get, (t) => change(R.setWordStart(rowsOf(doc), here(), sel.k, t - off()), { key: 'time' + id + k }));
@@ -142,7 +142,7 @@ export function menuLine(id, from) {
   const off = () => doc.state.offset, get = () => R.startOf(rowsOf(doc)[here()]) + off(), i0 = here(), flag = flags.get(i0);
   openPop(from, `${flag ? `<p class="note">${WHY[flag][1]}</p>` : ''}<div><label class="lab" for="popText">Line</label><textarea class="field" id="popText" spellcheck="false" enterkeyhint="done"></textarea></div>${stepper(get())}
     <label class="switch"><span>Move every line after it too</span><input type="checkbox" id="popRest"></label>
-    <div class="acts">${flag && flag !== 'order' ? act('ok', 'check', 'It’s right, stop flagging it') : ''}${act('now', 'pin', 'Starts where the song is now')}${act('loop', 'loop', 'Repeat this line')}${i0 ? act('join', 'join', 'Join to the line above') : ''}${act('add', 'plus', 'Add a line below')}${act('cut', 'x', 'Remove this line', 'danger')}</div>`, 'Edit line');
+    <div class="acts">${act('loop', 'play', 'Hear this line, again and again')}${act('now', 'pin', 'Start it where the song is now')}${flag && flag !== 'order' ? act('ok', 'check', 'It’s right, stop flagging it') : ''}${i0 ? act('join', 'join', 'Join to the line above') : ''}${act('add', 'plus', 'Add a line below')}${act('cut', 'x', 'Remove this line', 'danger')}</div>`, 'Edit line');
   const input = pop.querySelector('#popText'), text0 = R.plainText(rowsOf(doc)[i0]); input.value = text0;
   if (!touch) input.focus({ preventScroll: true });
   const put = wireTime(get, (t) => { const i = here(), rows = rowsOf(doc); change(R.shiftRows(rows, i, t - off() - R.startOf(rows[i]), pop.querySelector('#popRest').checked), { key: 'line' + id }); });
