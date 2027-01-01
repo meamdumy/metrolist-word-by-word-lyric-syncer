@@ -91,7 +91,7 @@ on('finished', (j) => {
   if (document.hidden && app && app.tell) app.tell(j.title, 'The lyrics are ready');
 });
 $('jobPill').onclick = () => { go(''); $('jobs').scrollIntoView({ block: 'center' }); };
-$('goHome').onclick = () => go('');
+$('goHome').onclick = $('back').onclick = () => go('');
 $('sample').onclick = () => go('sample');
 
 /* ---------- things coming in ---------- */
@@ -209,12 +209,16 @@ function showSong() {
   $('undo').disabled = !doc.undo.length; $('redo').disabled = !doc.redo.length;
   $('sheet').hidden = view !== 'sheet'; $('file').hidden = view !== 'file'; if (view === 'file') $('file').value = textOf(doc);
   const ps = R.problems(rows), guessed = ps.filter((p) => p.why === 'guess').length, al = $('alert');
-  al.hidden = !ps.length && !doc.sample;
-  if (doc.sample && !ps.length) al.innerHTML = '<p>A made-up song to try things on. Press play, then press any time or word.</p>';
+  const hint = !doc.sample && !ps.length && (!doc.hasAudio ? 'sound' : !prefs.knowsSheet ? 'know' : '');
+  al.hidden = !ps.length && !doc.sample && !hint;
+  if (hint === 'sound') al.innerHTML = '<p>Add the song to hear it and check the times.</p><button class="btn" data-do="add">Add the song</button>';
+  else if (hint) al.innerHTML = `<p><b>Press a time</b> to hear the song from there. <b>Press a word</b> to fix it.</p><button class="btn" data-do="know">Got it</button>`;
+  else if (doc.sample && !ps.length) al.innerHTML = '<p>A made-up song to try things on. Press play, then press any time or word.</p>';
   else if (ps.length) al.innerHTML = guessed === rows.length ? `<p>These lyrics have no times yet.</p><button class="btn" data-do="${doc.hasAudio ? 'tap' : 'add'}">${doc.hasAudio ? 'Tap them in' : 'Add the song'}</button>`
     : `<p>${plural(ps.length, 'line needs', 'lines need')} a second look.</p>${guessed > 1 ? `<button class="btn" data-do="drop">Remove ${guessed} guessed</button>` : ''}<button class="btn" data-do="next">Show me</button>`;
   // Lyrics
   const m = s.match;
+  $('wrong').hidden = !heardKind || doc.sample; $('wrong').textContent = m ? 'Wrong lyrics?' : 'Find the real lyrics';
   $('sumLyrics').textContent = m ? `${Math.round(s.found * 100)}% heard` : '';
   $('matchNote').innerHTML = m ? `Using ${esc(m.label)}.${doc.how ? ` Heard by ${esc(doc.how)}.` : ''}` : doc.sample ? 'The sample’s lyrics aren’t in any database. With your own song, its real lyrics appear here.' : heardKind ? 'These are the words as they were heard. Find the real lyrics to correct them.' : 'Find another version, or paste your own.';
   const ft = $('findText'), name = `${doc.artist && !doc.sample ? doc.artist + ' ' : ''}${doc.title}`;
@@ -243,7 +247,7 @@ function regroup() {
   commit(doc, { heard: R.rowsFromTokens(tokensOf(doc, s.kind), s.kind, prefs, s.heard) }, { key: 'rules' });
 }
 on('doc', (d) => { if (d === doc) showSong(); }); on('pref', () => { if (doc) { showRules(); if (view === 'file') $('file').value = textOf(doc); } });
-$('alert').onclick = (e) => { const b = e.target.closest('[data-do]'); if (!b) return; const k = b.dataset.do; if (k === 'next') { if (view !== 'sheet') { view = 'sheet'; showSong(); } Sheet.nextProblem(); } else if (k === 'tap') Sheet.startTap(); else if (k === 'add') $('audioPick').click(); else commit(doc, { [doc.state.on === 'lyrics' && doc.state.lyrics ? 'lyrics' : 'heard']: rowsOf(doc).filter((r) => r.src !== 'guess' || r.ok) }, { say: 'Guessed lines removed' }); };
+$('alert').onclick = (e) => { const b = e.target.closest('[data-do]'); if (!b) return; const k = b.dataset.do; if (k === 'next') { if (view !== 'sheet') { view = 'sheet'; showSong(); } Sheet.nextProblem(); } else if (k === 'tap') Sheet.startTap(); else if (k === 'add') $('audioPick').click(); else if (k === 'know') { setPref('knowsSheet', true); showSong(); } else commit(doc, { [doc.state.on === 'lyrics' && doc.state.lyrics ? 'lyrics' : 'heard']: rowsOf(doc).filter((r) => r.src !== 'guess' || r.ok) }, { say: 'Guessed lines removed' }); };
 for (const k of ['title', 'artist']) {
   $(k).oninput = () => { if (!doc) return; doc[k] = $(k).value.trim() || (k === 'title' ? 'Untitled' : ''); persist(doc); showSong(); if (view === 'file') $('file').value = textOf(doc); };
   $(k).onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
@@ -259,6 +263,7 @@ $('findForm').onsubmit = async (e) => {
   } catch (err) { n.textContent = err.message; n.classList.add('bad'); }
   if (d === doc) showSong();
 };
+$('wrong').onclick = () => { $('foldLyrics').open = true; if (narrow()) adjust(true); $('findText').focus(); $('findText').select(); };
 $('pasteLyrics').onclick = () => openPasteBox(doc); $('dropLyrics').onclick = () => commit(doc, { lyrics: null, match: null, on: 'heard', found: 0 }, { say: 'Back to the words as heard' });
 const move = (by) => commit(doc, { offset: Math.round((doc.state.offset + by) * 1000) / 1000 }, { key: 'offset' });
 $('earlier').onclick = () => move(-.05); $('later').onclick = () => move(.05);

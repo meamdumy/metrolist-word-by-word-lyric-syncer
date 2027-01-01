@@ -41,6 +41,7 @@ export async function attach(blob) {
 export function play() {
   if (!doc || playing) return;
   if (time() >= len() - 0.05) seek(0);
+  if (!url && !doc.toldSilent && !document.querySelector('#alert:not([hidden]) [data-do=add]')) { doc.toldSilent = true; say('There’s no sound for this song yet, so the words play in silence.', { act: 'Add the song', do: () => $('audioPick').click() }); }
   playing = true; last = performance.now();
   if (url) el.play().catch((e) => { if (e.name !== 'AbortError') { stop(); say('This browser can’t play that file.'); } });
   $('sheet').classList.add('playing'); show(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);

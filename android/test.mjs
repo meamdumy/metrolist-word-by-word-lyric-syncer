@@ -1,25 +1,32 @@
 // Installs the app on a running emulator and uses it, through the same debugging port Chrome uses.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { chromium } from '@playwright/test';
 const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 1e8 }), sh = (c) => adb('shell', c), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const APP = 'io.github.meamdumy.lyricfetcher';
 fs.mkdirSync('shots', { recursive: true });
 const shot = (n) => fs.writeFileSync(`shots/${n}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1e8 }));
 const ok = (v, what) => { if (!v) throw new Error('FAILED: ' + what); console.log('ok   ' + what); };
 async function until(fn, what, s = 60) { for (let i = 0; i < s * 2; i++) { try { const v = await fn(); if (v) { console.log('ok   ' + what); return v; } } catch { /* not yet */ } await wait(500); } throw new Error('FAILED: ' + what); }
-let browser, page;
+let ws, page;
+/** The debugging protocol, straight: an Android web view has no browser around it for Playwright to hold on to. */
+async function attach(url) {
+  ws = new WebSocket(url); await new Promise((r, no) => { ws.onopen = r; ws.onerror = no; });
+  let id = 0; const asked = new Map();
+  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (asked.has(d.id)) { asked.get(d.id)(d); asked.delete(d.id); } };
+  return { evaluate: async (fn) => { const n = ++id, r = await new Promise((res, no) => { asked.set(n, res); setTimeout(() => no(new Error('no answer')), 20000); ws.send(JSON.stringify({ id: n, method: 'Runtime.evaluate', params: { expression: `(${fn})()`, awaitPromise: true, returnByValue: true, userGesture: true } })); }); if (r.error || r.result.exceptionDetails) throw new Error(JSON.stringify(r.error || r.result.exceptionDetails.exception)); return r.result.result.value; } };
+}
 async function connect() {
   const pid = await until(() => sh(`pidof ${APP}`).trim(), 'the app is running', 30);
   await until(() => sh('cat /proc/net/unix').includes(`webview_devtools_remote_${pid}`), 'its page is up', 90);
   adb('forward', 'tcp:9333', `localabstract:webview_devtools_remote_${pid}`);
-  browser = await chromium.connectOverCDP('http://127.0.0.1:9333'); page = browser.contexts()[0].pages()[0];
-  await until(() => page.evaluate(() => document.querySelector('h1') && !/Checking/.test(document.getElementById('usingText').textContent)), 'home is ready');
+  const target = await until(async () => (await (await fetch('http://127.0.0.1:9333/json')).json()).find((t) => t.type === 'page' && t.url.startsWith('http://127.0.0.1')), 'the page can be reached');
+  if (ws) ws.close(); page = await attach(target.webSocketDebuggerUrl);
+  await until(() => page.evaluate(() => document.querySelector('h1') && document.getElementById('usingText').textContent !== '…'), 'home is ready');
 }
 try {
   adb('install', '-r', process.argv[2]); sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
   sh(`am start -W -n ${APP}/.MainActivity`); await connect(); await wait(2500); shot('1-home');
-  const env = await page.evaluate(async () => ({ app: !!window.wlfApp, iso: self.crossOriginIsolated, secure: isSecureContext, gpu: !!navigator.gpu, cores: navigator.hardwareConcurrency, ua: navigator.userAgent, status: await (await fetch('/status')).json(), opfs: !!(await navigator.storage.getDirectory()), using: document.getElementById('usingText').textContent, wide: document.documentElement.scrollWidth - innerWidth }));
+  const env = await page.evaluate(async () => ({ app: !!window.wlfApp, iso: self.crossOriginIsolated, secure: isSecureContext, gpu: !!navigator.gpu, cores: navigator.hardwareConcurrency, ua: navigator.userAgent, status: await (await fetch('/status')).json(), opfs: !!(await navigator.storage.getDirectory()), using: document.getElementById('usingText').textContent + ': ' + document.getElementById('usingNote').textContent, wide: document.documentElement.scrollWidth - innerWidth }));
   console.log(env); ok(env.app && env.secure && env.opfs && env.status.ok, 'the page, its storage and the helper work'); ok(env.wide <= 0, 'it fits the screen');
   await page.evaluate(() => document.getElementById('sample').click()); await until(() => page.evaluate(() => !!document.getElementById('audio').src), 'the sample has sound');
   await page.evaluate(() => document.querySelectorAll('.at')[1].click()); await until(() => page.evaluate(() => document.querySelectorAll('.ln')[1].querySelectorAll('.sung').length > 1), 'it plays and words fill in', 15); shot('2-sample');
@@ -38,4 +45,4 @@ try {
   sh('settings put system user_rotation 1; settings put system accelerometer_rotation 0'); await wait(2500); shot('6-sideways'); ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'it fits sideways');
   console.log('ALL OK');
 } catch (e) { console.error(e); shot('failed'); console.log(sh('logcat -d -t 400 *:W').split('\n').filter((l) => /lyric|python|chromium|AndroidRuntime/i.test(l)).slice(-60).join('\n')); process.exitCode = 1; }
-finally { if (browser) await browser.close().catch(() => {}); }
+finally { if (ws) ws.close(); }

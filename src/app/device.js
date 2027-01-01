@@ -68,7 +68,7 @@ async function clearModels() {
   try { await (await navigator.storage.getDirectory()).removeEntry('models', { recursive: true }); } catch { /* nothing there */ }
 }
 
-const LANGS = { en: 'English', auto: 'Work it out', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese', nl: 'Dutch', sv: 'Swedish', no: 'Norwegian', da: 'Danish', fi: 'Finnish', pl: 'Polish', cs: 'Czech', ro: 'Romanian', hu: 'Hungarian', el: 'Greek', ru: 'Russian', uk: 'Ukrainian', tr: 'Turkish', ar: 'Arabic', he: 'Hebrew', fa: 'Persian', hi: 'Hindi', bn: 'Bengali', ta: 'Tamil', te: 'Telugu', id: 'Indonesian', ms: 'Malay', vi: 'Vietnamese', th: 'Thai', tl: 'Tagalog', ja: 'Japanese', ko: 'Korean', zh: 'Chinese' };
+const LANGS = { en: 'English', auto: 'Not sure', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese', nl: 'Dutch', sv: 'Swedish', no: 'Norwegian', da: 'Danish', fi: 'Finnish', pl: 'Polish', cs: 'Czech', ro: 'Romanian', hu: 'Hungarian', el: 'Greek', ru: 'Russian', uk: 'Ukrainian', tr: 'Turkish', ar: 'Arabic', he: 'Hebrew', fa: 'Persian', hi: 'Hindi', bn: 'Bengali', ta: 'Tamil', te: 'Telugu', id: 'Indonesian', ms: 'Malay', vi: 'Vietnamese', th: 'Thai', tl: 'Tagalog', ja: 'Japanese', ko: 'Korean', zh: 'Chinese' };
 
 function speed(key) {
   const s = prefs.speeds[key + (hw.gpu ? 'g' : 'c')];
@@ -85,7 +85,8 @@ export function learnSpeed(key, seconds, songSeconds) {
 let asked = 0;
 export async function showUsing() {
   const me = ++asked, c = choice(), write = (have) => { if (me !== asked) return; const took = speed(c.key);
-  $('usingText').textContent = `Listens with ${c.name} in ${prefs.lang === 'auto' ? 'any language' : LANGS[prefs.lang]}. ` + (have ? (took ? took[0].toUpperCase() + took.slice(1) + '.' : 'Ready on this device.') : `${size(c.mb)} to get, once.`); };
+  $('usingText').textContent = c.name;
+  $('usingNote').textContent = have ? (took ? `Takes ${took}.` : 'Ready to go on this device.') : `The first song needs a ${size(c.mb)} download. After that it stays on this device.`; };
   const slow = setTimeout(() => write(false), 400), have = await onDisk(c.files);
   clearTimeout(slow); write(have);
 }
@@ -117,8 +118,9 @@ async function showModels() {
 
 export function initDevice() {
   $('lang').innerHTML = Object.entries(LANGS).map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
-  $('lang').value = LANGS[prefs.lang] ? prefs.lang : 'en';
-  $('lang').onchange = (e) => { setPref('lang', e.target.value); showModels(); };
+  const showLang = () => { $('langName').textContent = LANGS[prefs.lang] || 'English'; };
+  $('lang').value = LANGS[prefs.lang] ? prefs.lang : 'en'; showLang();
+  $('lang').onchange = (e) => { setPref('lang', e.target.value); showLang(); };
   $('openModels').onclick = async () => { await hwReady; await showModels(); openDialog('dModels'); };
   $('models').onchange = (e) => { if (e.target.name === 'model') { setPref('model', e.target.value); showModels(); } };
   on('pref', (k) => { if (k === 'model' || k === 'lang' || k === 'speeds') showUsing(); });

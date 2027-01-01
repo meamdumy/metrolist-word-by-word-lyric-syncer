@@ -21,7 +21,8 @@
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="top">
-  <button class="brand" id="goHome" aria-label="Whisper Lyric Fetcher, all songs">
+  <button class="btn backbtn" id="back"><svg class="i"><use href="#i-back"/></svg>Your songs</button>
+  <button class="brand" id="goHome" aria-label="Whisper Lyric Fetcher, home">
     <svg viewBox="0 0 512 512" aria-hidden="true"><rect class="plate" width="512" height="512" rx="140"/><rect class="bar on" x="104" y="132" width="224" height="64" rx="32"/><rect class="bar on" x="104" y="224" width="152" height="64" rx="32"/><rect class="bar" x="276" y="224" width="132" height="64" rx="32"/><rect class="bar" x="104" y="316" width="252" height="64" rx="32"/></svg>
     <span>Whisper Lyric Fetcher</span>
   </button>
@@ -39,7 +40,7 @@
         <h1><span class="nb">Word-by-word</span> lyrics <em>for Metrolist</em></h1>
         <p class="lead">Paste a YouTube Music link. Get the song’s real lyrics with a time on every word, ready to paste into Metrolist.</p>
         <form class="intake" id="intake">
-          <input id="intakeText" type="text" inputmode="url" placeholder="YouTube Music link" aria-label="YouTube Music link, or artist and song" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+          <input id="intakeText" type="text" inputmode="url" placeholder="YouTube Music link or song name" aria-label="YouTube Music link, or artist and song" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
           <button class="btn main" type="submit">Get lyrics</button>
         </form>
         <div class="ways">
@@ -47,7 +48,11 @@
           <button class="btn" id="openPaste"><svg class="i"><use href="#i-paste"/></svg>Paste lyrics</button>
           <button class="btn bare" id="sample">See a sample</button>
         </div>
-        <p class="using"><span id="usingText">Checking this device…</span> <button class="text-btn" id="openModels">Change</button></p>
+        <div class="using">
+          <label class="pick">Sung in <b id="langName">English</b><select id="lang"></select></label>
+          <button class="pick" id="openModels" type="button">Accuracy <b id="usingText">…</b></button>
+          <p class="note" id="usingNote">&nbsp;</p>
+        </div>
         <div id="guide" aria-live="polite"></div>
       </div>
       <div class="demo" id="demo" aria-hidden="true"></div>
@@ -72,13 +77,14 @@
       <div class="who">
         <input id="title" aria-label="Song title" placeholder="Song title" spellcheck="false" autocomplete="off">
         <input id="artist" aria-label="Artist" placeholder="Add the artist" spellcheck="false" autocomplete="off">
+        <button class="text-btn" id="wrong" hidden></button>
       </div>
       <div class="headtools">
         <div class="seg" role="group" aria-label="Which words" id="which">
-          <button data-on="lyrics">Real lyrics</button><button data-on="heard">As heard</button>
+          <button data-on="lyrics" title="The song’s real lyrics, timed to what was heard">Real lyrics</button><button data-on="heard" title="Exactly the words that were heard">As heard</button>
         </div>
         <div class="seg" role="group" aria-label="View" id="views">
-          <button data-view="sheet">Sheet</button><button data-view="file">File</button>
+          <button data-view="sheet" title="Play it and fix it">Edit</button><button data-view="file" title="The text you copy or save">As text</button>
         </div>
         <span class="row2" style="gap:0">
           <button class="icon" id="undo" aria-label="Undo" title="Undo (Ctrl+Z)"><svg class="i"><use href="#i-undo"/></svg></button>
@@ -209,9 +215,9 @@
 </dialog>
 
 <dialog id="dModels" aria-labelledby="tModels">
-  <div class="dhead"><h2 id="tModels">How it listens</h2><button class="icon" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dhead"><h2 id="tModels">Accuracy</h2><button class="icon" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
   <div class="dbody">
-    <label class="group"><span class="note">The song is sung in</span><select class="field" id="lang"></select></label>
+    <p class="note">More accurate choices hear more of the words, but take longer and need a bigger download, once.</p>
     <div id="models" class="stack"></div>
     <p class="note" id="deviceNote"></p>
   </div>

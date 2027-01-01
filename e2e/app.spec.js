@@ -28,7 +28,8 @@ const fits = (page) => page.evaluate(() => document.documentElement.scrollWidth 
 test('home says what it is for and fits the screen', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Word-by-word lyrics for Metrolist');
-  await expect(page.locator('#usingText')).toContainText('Listens with');
+  await expect(page.locator('#usingText')).not.toHaveText('…'); await expect(page.locator('#usingNote')).toContainText('download');
+  await page.getByLabel('Sung in').selectOption({ label: 'Spanish' });
   expect(await fits(page)).toBe(true);
 });
 
@@ -82,6 +83,25 @@ test('the text for Metrolist has a time on every word', async ({ page, isMobile 
   await page.locator('#openSave').click(); expect(await page.locator('#saveEg').textContent()).toBe(want);   // phones see it when saving
 });
 
+test('someone new gets from a link to Metrolist in two presses, and always sees the way back', async ({ page, isMobile }) => {
+  const wav = Buffer.alloc(44 + 16000 * 2 * 3); wav.write('RIFF', 0); wav.writeUInt32LE(36 + 96000, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(96000, 40);
+  const cors = { 'access-control-allow-origin': '*', 'access-control-expose-headers': '*' };
+  await page.route('http://127.0.0.1:47823/**', (r) => (r.request().url().includes('/status') ? r.fulfill({ json: { helper: 'whisper-lyric-fetcher', version: '3.0.0' }, headers: cors }) : r.fulfill({ body: wav, contentType: 'audio/wav', headers: { ...cors, 'x-title': 'Silver%20Sea', 'x-track': 'Silver%20Sea', 'x-artist': 'The%20Testers' } })));
+  // A stand-in for the listening model; the real one is tested in listen.spec.js.
+  await page.addInitScript(() => { window.Worker = class { postMessage() { const w = [['we', .2], ['sale', .5], ['the', .8], ['silva', 1], ['sea', 1.4], ['nobody', 2], ['cares', 2.5]].map(([text, start]) => ({ text, start, end: start + .25 })); setTimeout(() => this.onmessage({ data: { type: 'done', words: w } }), 300); } terminate() {} }; });
+  await page.goto('/');
+  await page.locator('#intakeText').fill('https://music.youtube.com/watch?v=abc12345678');
+  await page.getByRole('button', { name: 'Get lyrics' }).click();                                        // press 1
+  await expect(page.locator('#title')).toHaveValue('Silver Sea', { timeout: 15000 });
+  await expect(page.locator('#alert')).toContainText('Press a word to fix it');
+  expect(await sheet(page)).toEqual(['We sail the silver sea', 'Nobody cares']);
+  await expect(page.getByRole('button', { name: 'Copy for Metrolist' })).toBeInViewport();               // press 2
+  await expect(page.getByRole('button', { name: 'Your songs' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Wrong lyrics?' })).toBeInViewport();
+  await page.getByRole('button', { name: 'Got it' }).click(); await expect(page.locator('#alert')).toBeHidden();
+  await page.getByRole('button', { name: 'Your songs' }).click(); await expect(page.locator('.song-card strong')).toHaveText('Silver Sea');
+});
+
 test('copy for Metrolist', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'only Chromium lets a test read the clipboard');
   await openFile(page);
@@ -92,7 +112,7 @@ test('copy for Metrolist', async ({ page, browserName }) => {
 
 test('real lyrics: find, use, fix misheard words', async ({ page, isMobile }) => {
   await openFile(page);
-  if (isMobile) await page.locator('#openAdjust').click();
+  await page.getByRole('button', { name: 'Find the real lyrics' }).click();
   await page.getByRole('button', { name: 'Find', exact: true }).click();
   await expect(page.locator('#matchNote')).toContainText('Silver Sea by The Testers');
   if (isMobile) await page.locator('#closeAdjust').click();
@@ -136,7 +156,7 @@ test('songs are still there after a reload, with their edits', async ({ page }) 
   await page.reload();
   await expect(page.locator('#title')).toHaveValue('My name');
   expect((await sheet(page))[0]).toBe('We sale the sea');
-  await page.locator('#goHome').click();
+  await page.getByRole('button', { name: 'Your songs' }).click();
   await expect(page.locator('.song-card strong')).toHaveText('My name');
   await page.locator('.song-card [data-del]').click();
   await expect(page.locator('.song-card')).toHaveCount(0);

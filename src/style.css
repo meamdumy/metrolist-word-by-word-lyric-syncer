@@ -135,7 +135,19 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .intake input::placeholder { color: var(--soft); opacity: 1; }
 .intake .btn { min-height: 50px; padding-inline: 22px; border-radius: 14px; font-size: 17px; }
 .ways { display: flex; flex-wrap: wrap; gap: 8px; }
-.using { font-size: 15px; color: var(--soft); text-wrap: pretty; }
+.using { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.using .note { flex: 1 1 100%; }
+.pick { display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 4px 14px; border-radius: 99px; border: 1.5px solid var(--rule); color: var(--soft); cursor: pointer; }
+.pick:hover { background: var(--well); }
+.pick b { color: var(--ink); font-weight: 600; }
+.pick { position: relative; }
+.pick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.pick select option { background: var(--card); color: var(--ink); }
+.pick::after { content: ''; width: 7px; height: 7px; border: solid var(--soft); border-width: 0 2px 2px 0; rotate: 45deg; margin: -4px 2px 0 2px; flex: none; }
+.pick:has(select:focus-visible) { outline: 2.5px solid var(--tone); outline-offset: 2px; }
+.pick select:focus-visible { outline: 0; }
+.backbtn { padding-left: 10px; margin-right: 8px; }
+.at-home .backbtn { display: none; }
 .demo { --lyricface: var(--display); display: grid; gap: clamp(8px, 1.4vw, 18px); font: 700 clamp(22px, 2.7vw, 35px)/1.16 var(--display); letter-spacing: -.02em; min-width: 0; }
 .demo p { display: grid; grid-template-columns: 62px minmax(0, 1fr); column-gap: 10px; align-items: baseline; transition: opacity .5s; opacity: .36; }
 .demo p.now { opacity: 1; }
@@ -198,6 +210,7 @@ h2:focus-visible, main:focus-visible { outline: 0; }
 .who input:hover { background: var(--well); } .who input:focus { background: var(--card); outline: 2.5px solid var(--tone); }
 #title { font: 800 clamp(28px, 4vw, 46px)/1.12 var(--display); letter-spacing: -.028em; }
 #artist { font-size: 18px; color: var(--soft); min-height: 32px; }
+#wrong { justify-self: start; font-size: 15px; padding: 4px 0; }
 .headtools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .alert { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 9px 9px 9px 18px; border-radius: 16px; background: var(--wash); margin-bottom: 14px; }
 .alert p { flex: 1 1 200px; }
@@ -208,7 +221,7 @@ h2:focus-visible, main:focus-visible { outline: 0; }
 .ln.rest { margin-top: calc(22px * var(--gap)); }
 .at { font: 500 13.5px/1.2 var(--mono); letter-spacing: 0; color: var(--soft); padding: 9px 8px 9px 0; border-radius: 8px; font-variant-numeric: tabular-nums; }
 .at:hover { color: var(--tone); }
-.ln .icon { opacity: 0; align-self: start; height: 38px; font-size: 16px; }
+.ln .icon { opacity: .5; align-self: start; height: 38px; font-size: 16px; }
 .ln:hover .icon, .ln:focus-within .icon, .touch .ln .icon { opacity: 1; }
 @media (hover: hover) { .ln:hover { background: var(--card); } }
 .ln.sel { background: var(--card); box-shadow: inset 3px 0 0 var(--fill); }
@@ -370,15 +383,14 @@ kbd { font: 600 13px/1 var(--mono); background: var(--card); border-radius: 7px;
   .clock { grid-column: 2; min-width: 44px; }
   .dock .tools { grid-column: 3; min-width: 0; }
   .dock .tools .btn { padding-inline: 12px; white-space: nowrap; }
-  #copy svg, #openSave span, #addAudio span, #views { display: none; }
+  #copy svg, #openSave span, #addAudio, #views { display: none; }
+  body:not(.at-home) .brand { margin-right: auto; } body:not(.at-home) .brand span { display: none; }
   .tapping .tools, .tapping .clock { display: none; }
   .tapping .play { grid-row: 2; }
   .tapper { grid-column: 2 / -1; flex-wrap: wrap; gap: 8px; }
   .tapper .btn.main { flex: 1 0 100%; min-height: 84px; }
   .tapper .seg { flex: 1; }
   #copy { flex: 1; }
-  #addAudio { position: absolute; right: 6px; top: 6px; }
-  .tools:has(#addAudio:not([hidden])) .speed { display: none; }
   #openAdjust { margin-left: auto; } #openAdjust svg { display: none; }
   #which { min-width: 0; flex: 1 1 0 !important; } #which button { padding-inline: 4px; }
   .headtools { flex-wrap: nowrap; gap: 4px; }

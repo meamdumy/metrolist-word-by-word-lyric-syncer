@@ -9,7 +9,7 @@ export const DEFAULTS = {
   model: 'auto', lang: 'en',
   format: 'words', lrcExt: 'txt', fileName: '{title}', precision: 2, tags: false,
   gap: 0.5, maxChars: 60, capitalBreak: true, capitalize: true, trimPunct: true, censor: false, censorStyle: 'partial', censorAlso: '', censorNever: '',
-  speeds: {}, knowsPaste: false,
+  speeds: {}, knowsPaste: false, knowsSheet: false,
 };
 const LOOK = ['theme', 'palette', 'hue', 'face', 'size', 'lineGap', 'sit', 'fx', 'follow'];
 
