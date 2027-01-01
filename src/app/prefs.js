@@ -4,14 +4,14 @@ import { setCensorWords } from '../core.js';
 
 const KEY = 'wlf.prefs';
 export const DEFAULTS = {
-  theme: 'auto', palette: 'marigold', hue: 85, face: 'poster', size: 1, lineGap: 1, fx: 'fill', follow: true,
+  theme: 'auto', palette: 'marigold', hue: 85, face: 'poster', size: 1, lineGap: 1, sit: 'left', fx: 'fill', follow: true,
   gentle: false, autoOpen: true, rate: 1,
   model: 'auto', lang: 'en',
   format: 'words', lrcExt: 'txt', fileName: '{title}', precision: 2, tags: false,
   gap: 0.5, maxChars: 60, capitalBreak: true, capitalize: true, trimPunct: true, censor: false, censorStyle: 'partial', censorAlso: '', censorNever: '',
   speeds: {}, knowsPaste: false,
 };
-const LOOK = ['theme', 'palette', 'hue', 'face', 'size', 'lineGap', 'fx', 'follow'];
+const LOOK = ['theme', 'palette', 'hue', 'face', 'size', 'lineGap', 'sit', 'fx', 'follow'];
 
 function load() {
   const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -68,6 +68,7 @@ export function applyLook() {
   r.style.setProperty('--lyric', prefs.size); r.style.setProperty('--gap', prefs.lineGap);
   r.style.setProperty('--lyricface', (FACES[prefs.face] || FACES.poster)[1]);
   for (const f of ['fill', 'pop', 'line']) r.classList.toggle('fx-' + f, prefs.fx === f);
+  r.classList.toggle('centred', prefs.sit === 'centre');
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta && document.body) requestAnimationFrame(() => { meta.content = rgb(getComputedStyle(document.body).backgroundColor); if (app) app.colours(meta.content, r.hasAttribute('data-dark')); emit('look'); });
 }
@@ -85,6 +86,7 @@ export function initLook() {
   const showTheme = segment($('theme'), 'v', (v) => { setPref('theme', v); show(); });
   const showPal = segment($('palettes'), 'v', (v) => { setPref('palette', v); show(); });
   const showFace = segment($('faces'), 'v', (v) => { setPref('face', v); show(); });
+  const showSit = segment($('sit'), 'v', (v) => { setPref('sit', v); show(); });
   const showFx = segment($('fx'), 'v', (v) => { setPref('fx', v); show(); });
   $('hue').oninput = (e) => { prefs.palette = 'own'; setPref('hue', +e.target.value); applyLook(); show(); };
   $('size').oninput = (e) => { setPref('size', +e.target.value); show(); };
@@ -94,7 +96,7 @@ export function initLook() {
   const pv = ['The harbour lights are humming low', 'And every boat is drifting home'];
   $('lookPreview').innerHTML = pv.map((l, i) => `<p class="${i ? '' : 'now'}">${l.split(' ').map((w, n) => `<span class="w${n < 3 ? ' sung' : n === 3 ? ' sung on' : ''}" style="--p:${n < 3 ? 100 : n === 3 ? 55 : 0}">${w}</span>`).join(' ')}</p>`).join('');
   function show() {
-    showTheme(prefs.theme); showPal(prefs.palette); showFace(prefs.face); showFx(prefs.fx);
+    showTheme(prefs.theme); showPal(prefs.palette); showFace(prefs.face); showFx(prefs.fx); showSit(prefs.sit);
     $('hue').value = prefs.hue; $('size').value = prefs.size; $('lineGap').value = prefs.lineGap;
     $('sizeOut').textContent = Math.round(prefs.size * 100) + '%'; $('gapLnOut').textContent = Math.round(prefs.lineGap * 100) + '%';
     for (const k of ['follow', 'gentle', 'autoOpen']) $(k).checked = prefs[k];

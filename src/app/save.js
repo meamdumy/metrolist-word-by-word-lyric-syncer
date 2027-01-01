@@ -14,6 +14,8 @@ function nameOf(d, f = prefs.format) {
 }
 /** The main way out: word-timed lyrics, exactly as Metrolist's editor takes them. */
 export async function copyDoc(d) {
+  const rows = rowsOf(d), timed = d.timedAnyway || !rows.length || rows.some((r) => r.src !== 'guess' || r.ok);
+  if (!timed) { say('These lyrics have no times yet, so Metrolist couldn’t follow the song with them.', { act: 'Copy anyway', do: () => { d.timedAnyway = true; copyDoc(d); } }); return; }
   if (!(await copyText(textOf(d, 'words'), ''))) return;
   const how = 'Copied. In Metrolist, open the song’s lyrics, then ⋯, Edit, and paste.';
   if (prefs.knowsPaste) say('Copied for Metrolist'); else say(how, { act: 'Got it', stay: true, do: () => setPref('knowsPaste', true) });

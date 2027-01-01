@@ -118,6 +118,7 @@ test('an artist and song gives its lyrics without any sound', async ({ page }) =
 test('tapping times in', async ({ page, isMobile }) => {
   await openFile(page, 'words.txt', 'first line here\nsecond line here\nthird one');
   await expect(page.locator('#alert')).toContainText('no times yet');
+  await page.locator('#copy').click(); await expect(page.locator('.toast')).toContainText('no times yet');
   if (isMobile) await page.locator('#openAdjust').click(); else if (!(await page.locator('#foldTiming').getAttribute('open') !== null)) await page.locator('#foldTiming summary').click();
   if (isMobile) await page.locator('#foldTiming summary').click();
   await page.locator('#tapGo').click();

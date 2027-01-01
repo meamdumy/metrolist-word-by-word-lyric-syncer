@@ -37,6 +37,8 @@ function demo(run) {
   const box = $('demo'), rows = demoRows().slice(0, 5);
   if (!box.firstChild) box.innerHTML = rows.map((r) => `<p><time>${clock(R.startOf(r))}.${String(Math.round(R.startOf(r) % 1 * 100)).padStart(2, '0')}</time><span>${R.displayWords(r.w, { capitalize: true, trimPunct: true }).map((w) => `<span class="w">${esc(w)}</span>`).join(' ')}</span></p>`).join('');
   const ps = [...box.children], ws = ps.map((p) => [...p.querySelectorAll('.w')]), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Runs while it's being looked at, and rests after three times through.
+  if (!box._watch) { box._watch = new IntersectionObserver(([e]) => { box._seen = e.isIntersecting; }); box._watch.observe(box); } box._seen = true;
   const t0 = performance.now(), total = R.endOf(rows[rows.length - 1]) + 2.5; let lastPaint = 0;
   const paint = (t) => rows.forEach((r, i) => {
     const on = t >= R.startOf(r) - .1 && (!rows[i + 1] || t < R.startOf(rows[i + 1]) - .1);
@@ -45,7 +47,7 @@ function demo(run) {
     ps[i]._on = on;
   });
   if (still) { paint(5.9); return; }
-  const tick = (n) => { demoRaf = requestAnimationFrame(tick); if (n - lastPaint < 33 || document.hidden) return; lastPaint = n; paint(((n - t0) / 1000) % total); };
+  const tick = (n) => { const t = (n - t0) / 1000; if (t > total * 3) { paint(5.9); return; } demoRaf = requestAnimationFrame(tick); if (n - lastPaint < 33 || document.hidden || !box._seen) return; lastPaint = n; paint(t % total); };
   tick(t0);
 }
 function showLibrary() {

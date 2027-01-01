@@ -37,7 +37,7 @@
   --fill: oklch(.84 var(--ac) var(--ah));
   --tone: oklch(.84 calc(var(--ac) * .9) var(--ah));
   --sung: oklch(.85 var(--ac) var(--ah));
-  --wash: oklch(.305 calc(var(--ac) * .34) var(--ah));
+  --wash: oklch(.325 calc(var(--ac) * .4) calc(var(--ah) * .35 + var(--sh) * .65));
   --bad: oklch(.79 .12 25); --bad-wash: oklch(.3 .06 25);
   --good: oklch(.82 .12 155);
   --lift: 0 1px 2px oklch(0 0 0 / .3), 0 16px 40px -12px oklch(0 0 0 / .55);
@@ -228,6 +228,9 @@ h2:focus-visible, main:focus-visible { outline: 0; }
 .fx-pop .now .w.sung { color: var(--sung); }
 .fx-pop .now .w.on { scale: 1.12; }
 .fx-line .now .w { color: var(--sung); }
+
+.centred .ln p { text-align: center; }
+.centred .preview { text-align: center; }
 
 #file { width: 100%; min-height: 60vh; font: 500 14.5px/1.75 var(--mono); white-space: pre; overflow-x: auto; border: 0; background: var(--card); border-radius: 18px; padding: 18px 20px; resize: vertical; font-variant-numeric: tabular-nums; }
 
