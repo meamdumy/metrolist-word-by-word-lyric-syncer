@@ -127,7 +127,7 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .hero h1 { font: 800 clamp(42px, 5.5vw, 72px)/.98 var(--display); letter-spacing: -.035em; text-wrap: balance; }
 .hero h1 em { font-style: normal; background: linear-gradient(90deg, var(--sung) 50%, var(--ink) 50%) 100% 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: sing 1.5s .35s cubic-bezier(.5, .1, .4, 1) forwards; padding-bottom: .12em; margin-bottom: -.12em; display: inline-block; }
 @keyframes sing { to { background-position: 0 0; } }
-.pitch { display: grid; gap: 22px; min-width: 0; }
+.pitch { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; min-width: 0; }
 .pitch > .lead { font-size: clamp(17px, 1.5vw, 20px); color: var(--soft); max-width: 44ch; text-wrap: pretty; }
 .intake { display: flex; gap: 6px; padding: 7px; border-radius: 20px; background: var(--card); box-shadow: var(--lift); border: 1.5px solid transparent; }
 .intake:focus-within { border-color: var(--tone); }
@@ -388,6 +388,8 @@ kbd { font: 600 13px/1 var(--mono); background: var(--card); border-radius: 7px;
   .toast { bottom: calc(156px + var(--safe-b)); width: calc(100vw - 24px); justify-content: space-between; }
   @keyframes up { from { translate: 0 60%; } }
 }
+@media (max-width: 380px) { #copy { font-size: 15px; padding-inline: 8px; } .dock > div { padding-inline: 8px; } .ways .btn { padding-inline: 12px; } .hero h1 { font-size: 11.6vw; } }
+@media (max-width: 345px) { .clock { display: none; } .ln { grid-template-columns: 56px minmax(0, 1fr) 36px; } .brand span { font-size: 16px; } }
 @media (pointer: coarse) {
   .btn, .icon, .field { min-height: 46px; } .icon { width: 46px; height: 46px; }
   .stepper { grid-template-columns: 52px minmax(0, 1fr) 52px; } .stepper .icon { width: 52px; }

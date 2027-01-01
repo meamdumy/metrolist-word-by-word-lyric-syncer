@@ -123,5 +123,6 @@ export function initDevice() {
   $('models').onchange = (e) => { if (e.target.name === 'model') { setPref('model', e.target.value); showModels(); } };
   on('pref', (k) => { if (k === 'model' || k === 'lang' || k === 'speeds') showUsing(); });
   on('hw', showUsing);
+  hwReady.then(showUsing);                 // without WebGPU the answer is already in before anyone listens
   setTimeout(() => { if (!hw.checked) showUsing(); }, 900);          // some browsers take seconds to answer about the graphics card
 }

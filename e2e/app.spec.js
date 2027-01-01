@@ -32,6 +32,17 @@ test('home says what it is for and fits the screen', async ({ page }) => {
   expect(await fits(page)).toBe(true);
 });
 
+test('nothing is cut off, from the smallest phone to a wide screen', async ({ page }) => {
+  await page.goto('/#sample'); await expect(page.locator('.ln')).toHaveCount(6);
+  const cut = () => page.evaluate(() => [...document.querySelectorAll('button, input, h1, p, .card, .intake')].filter((e) => e.offsetParent && !e.closest('#adjust, .demo, .sr') && !e.matches('.skip, .sr')).filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => e.id || e.className || e.tagName));
+  for (const w of [320, 360, 390, 430, 600, 768, 1021, 1366, 1920]) {
+    await page.setViewportSize({ width: w, height: 800 });
+    expect(await cut(), `song at ${w}`).toEqual([]);
+  }
+  await page.locator('#goHome').click();
+  for (const w of [320, 360, 390, 430, 600, 768, 1021, 1366, 1920]) { await page.setViewportSize({ width: w, height: 800 }); expect(await cut(), `home at ${w}`).toEqual([]); }
+});
+
 test('sample plays and words fill in', async ({ page }) => {
   await page.goto('/#sample');
   await expect(page.locator('.ln')).toHaveCount(6);
@@ -158,7 +169,7 @@ test('looks: dark, colour, letters and size are kept', async ({ page }) => {
 test('saving as a file', async ({ page, isMobile }) => {
   await openFile(page);
   await page.locator('#openSave').click();
-  await page.getByText('Subtitles, one per line').click();
+  await page.getByRole('radio', { name: /Subtitles, one per line/ }).check();
   await page.locator('#fileName').fill('{artist} - {title}');
   const [d] = await Promise.all([page.waitForEvent('download'), page.locator('#saveFile').click()]);
   expect(d.suggestedFilename()).toMatch(/^The.Testers.-.Silver.Sea\.srt$/);
