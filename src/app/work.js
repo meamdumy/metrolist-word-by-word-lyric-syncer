@@ -124,7 +124,7 @@ async function listen(job, audio) {
 /** Take the music away from one stretch of sound. */
 async function separate(job, eng, L, R2, where) {
   let began = 0; const part = where ? ` (piece ${where[0]} of ${where[1]})` : '', all = (d) => (where ? (where[0] - 1 + d) / where[1] : d);
-  const m = await ask('split', { type: 'run', engine: eng.key, left: L, right: R2, preferGpu: hw.gpu, gentle: prefs.gentle }, [L.buffer, R2.buffer], job.ctl.signal, (m) => {
+  const m = await ask('split', { type: 'run', engine: eng.key, left: L, right: R2, preferGpu: hw.gpu, gentle: prefs.gentle, lean: inPieces() }, [L.buffer, R2.buffer], job.ctl.signal, (m) => {
     if (m.type === 'download') job.show(fetching(`the ${eng.sep} voice model`, m));
     else if (m.stage === 'model') job.show({ pct: null, detail: `Starting ${eng.sep}` });
     else if (m.stage === 'separate') { began = performance.now(); if (!where || where[0] === 1) job.began = began; job.show({ pct: all(0), detail: 'Taking the music away' + part }); }

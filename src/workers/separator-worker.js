@@ -24,7 +24,7 @@ const MODELS = {
 const post = (m, t) => self.postMessage(m, t || []);
 
 let session = null, sessionKey = '', device = '';
-async function getSession(engine, preferGpu, gentle) {
+async function getSession(engine, preferGpu, gentle, lean) {
   const key = engine + '|' + preferGpu;
   if (session && sessionKey === key) return session;
   if (session) { try { await session.release(); } catch { /* ignore */ } session = null; }
@@ -43,7 +43,7 @@ async function getSession(engine, preferGpu, gentle) {
   let lastErr = null;
   for (const ep of tries) {
     try {
-      session = await ort.InferenceSession.create(bytes, { executionProviders: [ep], graphOptimizationLevel: 'all' });
+      session = await ort.InferenceSession.create(bytes, { executionProviders: [ep], graphOptimizationLevel: 'all', ...(lean ? { enableCpuMemArena: false, enableMemPattern: false } : {}) });
       device = ep; sessionKey = key;
       return session;
     } catch (e) { lastErr = e; }
@@ -122,9 +122,9 @@ async function mdx(sess, L, R, gentle) {
   return vocals;
 }
 
-async function run({ engine, left, right, preferGpu, gentle }) {
+async function run({ engine, left, right, preferGpu, gentle, lean }) {
   if (!MODELS[engine]) throw new Error('Unknown vocal model');
-  let sess = await getSession(engine, preferGpu !== false, gentle);
+  let sess = await getSession(engine, preferGpu !== false, gentle, lean);
   post({ type: 'status', stage: 'separate', device });
   const go = (s) => (engine === 'elysy' ? demucs(s, left, right, gentle) : mdx(s, left, right, gentle));
   let vocals;
@@ -132,7 +132,7 @@ async function run({ engine, left, right, preferGpu, gentle }) {
   catch (e) {
     if (device !== 'webgpu') throw e;
     // Some graphics cards can't run every layer: the processor always can.
-    sess = await getSession(engine, false, gentle);
+    sess = await getSession(engine, false, gentle, lean);
     post({ type: 'status', stage: 'separate', device });
     vocals = await go(sess);
   }

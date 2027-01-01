@@ -105,6 +105,6 @@ export function initLook(piecesOn) {
     for (const k of ['follow', 'gentle', 'autoOpen']) $(k).checked = prefs[k];
     $('pieces').checked = piecesOn(); $('pieceBox').hidden = !piecesOn(); $('pieceMb').value = prefs.pieceMb;
     const sec = prefs.pieceMb * 1048576 / 16200;                                 // a YouTube song is about 130 kbit/s
-    $('pieceOut').textContent = `${prefs.pieceMb} MB, about ${sec < 100 ? Math.round(sec / 5) * 5 + ' seconds' : (sec / 60).toFixed(1).replace('.0', '') + ' minutes'} of a song`;
+    $('pieceOut').textContent = `${prefs.pieceMb} MB, about ${sec < 100 ? Math.round(sec / 5) * 5 + ' s' : (sec / 60).toFixed(1).replace('.0', '') + ' min'}`;
   }
 }

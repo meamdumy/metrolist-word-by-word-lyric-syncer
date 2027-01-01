@@ -202,8 +202,10 @@ export class Joiner {
       const start = Math.round((piece.skip - gone) * r); from = Math.min(x.length, Math.max(0, start)); this.end = Math.max(0, -start);
     }
     else { const guess = Math.min(x.length, Math.round(piece.lead * r)); from = piece.exact ? guess : findJoin(this.tail, x, guess, Math.round(r * 0.12)); }
-    const at = this.end; this.end += x.length - from;
-    this.tail = x.slice(Math.max(from, x.length - Math.round(r * 0.15)));
+    let at = this.end; this.end += x.length - from;
+    this.tail = x.slice(Math.max(from, x.length - Math.round(r * 0.17)));
+    // The last few ms of a piece are rough (nothing comes after them to work with): this piece has them too, so use its own.
+    const redo = this.going ? Math.min(from, at, Math.round(r * 0.02)) : 0; this.going = true; from -= redo; at -= redo;
     return { from, at };
   }
 }
