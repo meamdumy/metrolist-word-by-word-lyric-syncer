@@ -1,7 +1,7 @@
 /* What this device can do, and which listening model suits it. */
 import { $, esc, size, openDialog, emit, on, app, say } from './base.js';
 import { prefs, setPref } from './prefs.js';
-import { fileName } from '../workers/models.js';
+import { fileName, openDir as dir } from '../workers/models.js';
 
 const ua = navigator.userAgent, uad = navigator.userAgentData;
 export const os = app ? 'android' : /android/i.test(ua) ? 'android' : /iphone|ipad|ipod/i.test(ua) || (/mac/i.test(ua) && navigator.maxTouchPoints > 2) ? 'ios' : /win/i.test((uad && uad.platform) || ua) ? 'windows' : /mac/i.test(ua) ? 'mac' : 'linux';
@@ -54,7 +54,6 @@ export function choice(key = prefs.model) {
 }
 
 /* ---------- what's already on this device ---------- */
-const dir = async () => { try { return await (await navigator.storage.getDirectory()).getDirectoryHandle('models'); } catch { return null; } };
 export async function onDisk(files) {
   const d = await dir(); if (!d) return false;
   try { await Promise.all(files.map((u) => d.getFileHandle(fileName(u) + '.ok'))); return true; } catch { return false; }
@@ -67,7 +66,6 @@ async function usage() {
 }
 async function clearModels() {
   try { await (await navigator.storage.getDirectory()).removeEntry('models', { recursive: true }); } catch { /* nothing there */ }
-  emit('models-gone');
 }
 
 const LANGS = { en: 'English', auto: 'Work it out', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese', nl: 'Dutch', sv: 'Swedish', no: 'Norwegian', da: 'Danish', fi: 'Finnish', pl: 'Polish', cs: 'Czech', ro: 'Romanian', hu: 'Hungarian', el: 'Greek', ru: 'Russian', uk: 'Ukrainian', tr: 'Turkish', ar: 'Arabic', he: 'Hebrew', fa: 'Persian', hi: 'Hindi', bn: 'Bengali', ta: 'Tamil', te: 'Telugu', id: 'Indonesian', ms: 'Malay', vi: 'Vietnamese', th: 'Thai', tl: 'Tagalog', ja: 'Japanese', ko: 'Korean', zh: 'Chinese' };
@@ -84,9 +82,12 @@ export function learnSpeed(key, seconds, songSeconds) {
   setPref('speeds', { ...prefs.speeds, [k]: was ? was * .5 + now * .5 : now });
 }
 
+let asked = 0;
 export async function showUsing() {
-  const c = choice(), have = await onDisk(c.files), took = speed(c.key);
-  $('usingText').textContent = `Listens with ${c.name} in ${prefs.lang === 'auto' ? 'any language' : LANGS[prefs.lang]}. ` + (have ? (took ? took[0].toUpperCase() + took.slice(1) + '.' : 'Ready on this device.') : `${size(c.mb)} to get, once.`);
+  const me = ++asked, c = choice(), write = (have) => { if (me !== asked) return; const took = speed(c.key);
+  $('usingText').textContent = `Listens with ${c.name} in ${prefs.lang === 'auto' ? 'any language' : LANGS[prefs.lang]}. ` + (have ? (took ? took[0].toUpperCase() + took.slice(1) + '.' : 'Ready on this device.') : `${size(c.mb)} to get, once.`); };
+  const slow = setTimeout(() => write(false), 400), have = await onDisk(c.files);
+  clearTimeout(slow); write(have);
 }
 
 async function showModels() {

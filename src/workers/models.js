@@ -3,9 +3,12 @@
  * "<name>.ok" is written only once a file is complete. */
 export const fileName = (url) => String((url && url.url) || url).replace(/^https?:\/\//, '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-180);
 
-export const modelDir = (async () => {
+/** Some browsers never answer about storage (private windows, mostly). Carry on without it after a few seconds. */
+const soon = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
+export const openDir = () => soon((async () => {
   try { return await (await navigator.storage.getDirectory()).getDirectoryHandle('models', { create: true }); } catch { return null; }
-})();
+})(), 4000);
+export const modelDir = openDir();
 
 export async function stored(url) {
   const dir = await modelDir;

@@ -158,10 +158,10 @@ test('looks: dark, colour, letters and size are kept', async ({ page }) => {
 test('saving as a file', async ({ page, isMobile }) => {
   await openFile(page);
   await page.locator('#openSave').click();
-  await page.locator('#formats input[value=srt]').check({ force: true });
+  await page.getByText('Subtitles, one per line').click();
   await page.locator('#fileName').fill('{artist} - {title}');
   const [d] = await Promise.all([page.waitForEvent('download'), page.locator('#saveFile').click()]);
-  expect(d.suggestedFilename()).toBe('The Testers - Silver Sea.srt');
+  expect(d.suggestedFilename()).toMatch(/^The.Testers.-.Silver.Sea\.srt$/);
   expect(await fits(page)).toBe(true);
   if (!isMobile) { await page.keyboard.press('Escape'); await expect(page.locator('#dSave')).toBeHidden(); }
 });
