@@ -48,6 +48,13 @@ try {
     await until(() => page.evaluate(() => !document.getElementById('song').hidden), 'it listens and opens the song', 420); console.log(`     in ${Math.round((Date.now() - t) / 1000)} s: ` + await page.evaluate(() => [...document.querySelectorAll('#sheet .ln p')].map((x) => x.innerText.replace(/\s+/g, ' ')).join(' / '))); await wait(600); shot('7-song');
     const saw = await page.evaluate(() => window.saw); console.log('     ' + saw.join(' | ')); ok(saw.length > 1, 'it worked in pieces, as phones do');
     ok(await page.evaluate(() => /every boat is drifting home/i.test(document.getElementById('sheet').innerText)), 'and heard the words'); await wait(1500);
+    if (process.argv[4]) {                                        // the heaviest choice, on the one core a web view gets
+      adb('push', process.argv[4], '/data/local/tmp/short.m4a'); sh(`run-as ${APP} cp /data/local/tmp/short.m4a files/site/shared/short.m4a`); const t2 = Date.now();
+      await page.evaluate(() => { document.getElementById('back').click(); document.querySelector('#openModels').click(); }); await until(() => page.evaluate(() => { const r = document.querySelector('#models input[value=elysy]'); if (r) { r.click(); return true; } }), 'ELYSY can be picked', 20);
+      await page.evaluate(() => { document.querySelector('#dModels [data-close]').click(); wlfFile('/shared/short.m4a', 'Someone - Short.m4a', 'audio/mp4'); return 1; });
+      await until(() => page.evaluate(() => !document.getElementById('song').hidden), 'ELYSY finishes on Android', 900); const how = await page.evaluate(() => document.getElementById('matchNote').textContent + ' | ' + ((document.querySelector('.toast p') || {}).textContent || '') + ' | ' + document.querySelectorAll('#sheet .ln').length + ' lines'); console.log(`     in ${Math.round((Date.now() - t2) / 1000)} s: ${how}`); shot('9-elysy');
+      ok(!/couldn.t run|didn.t fit/.test(how), 'with the voice model itself, not a stand-in');
+    }
   }
   const engine = sh(`run-as ${APP} sh -c 'ls files/site; ls files/updates 2>/dev/null'`); console.log(engine);
   const lib = sh(`pm path ${APP}`).trim().replace('package:', '').replace('base.apk', 'lib/x86_64/libqjs.so'); ok(sh(`run-as ${APP} ${lib} -e 'console.log(6*7)'`).includes('42'), 'the JavaScript engine runs');

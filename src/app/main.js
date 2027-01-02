@@ -87,7 +87,7 @@ on('finished', (j) => {
   if (j.state === 'failed') { say(j.error || 'Something went wrong with that song.', { stay: true }); return; }
   if (j.kind === 'time') { say(j.count ? `${plural(j.count, 'line')} timed word by word` : 'The words couldn’t be found in the sound, so nothing was changed.', j.count ? { act: 'Undo', do: () => undo(j.doc) } : {}); return; }
   const note = j.warn ? `${j.title} is ready, but ${j.warn}` : j.doc.state.match ? `${j.title} is ready` : `${j.title} is ready. Its lyrics weren’t found, so these are the words as heard.`;
-  if (!doc && prefs.autoOpen && !document.querySelector('dialog[open]')) { go(j.doc.id); say(note); } else say(note, { act: 'Open', do: () => go(j.doc.id) });
+  if (!doc && prefs.autoOpen && !document.querySelector('dialog[open]')) { go(j.doc.id); say(note, { stay: !!j.warn }); } else say(note, { act: 'Open', stay: !!j.warn, do: () => go(j.doc.id) });
   if (document.hidden && app && app.tell) app.tell(j.title, 'The lyrics are ready');
 });
 $('jobPill').onclick = () => { go(''); $('jobs').scrollIntoView({ block: 'center' }); };

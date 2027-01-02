@@ -72,6 +72,29 @@ test('a phone that ran out of memory is told, switched to pieces, and offered an
   await crash(1); await expect(page.locator('.toast')).toContainText('0.5 MB pieces');
 });
 
+test('a model that does not fit steps down to a lighter one, in plain words', async ({ page }) => {
+  const full = 'failed to call OrtRun(). ERROR_CODE: 6, ERROR_MESSAGE: std::bad_alloc';
+  const wav = Buffer.alloc(44 + 96000); wav.write('RIFF', 0); wav.writeUInt32LE(96036, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(96000, 40);
+  await page.addInitScript((full) => {
+    window.ran = []; window.Worker = class { constructor(u) { this.u = u; } postMessage(m) {
+      const say = (d) => setTimeout(() => this.onmessage({ data: d }), 30);
+      if (/separator/.test(this.u)) { window.ran.push('voice'); return say({ type: 'error', message: full }); }
+      if (m.type === 'align') { window.ran.push('align'); return say({ type: 'error', message: full }); }
+      const size = /whisper-(\w+)/.exec(m.model)[1]; window.ran.push(size); if (size !== window.fits) return say({ type: 'error', message: full });
+      say({ type: 'done', words: [['we', .2], ['sale', .5], ['the', .8], ['silva', 1], ['sea', 1.4], ['nobody', 2], ['cares', 2.5]].map(([text, start]) => ({ text, start, end: start + .25 })) });
+    } terminate() {} };
+  }, full);
+  const go = async (model, fits) => { await page.evaluate((m) => localStorage.setItem('wlf.prefs', JSON.stringify({ model: m })), model); await page.reload(); await page.evaluate((f) => { window.fits = f; }, fits); await page.locator('#files').setInputFiles({ name: 'The Testers - Silver Sea.wav', mimeType: 'audio/wav', buffer: wav }); };
+  await page.goto('/');
+  await go('small', 'tiny'); await expect(page.locator('#song')).toBeVisible();
+  await expect(page.locator('.toast')).toContainText('listened with Tiny, because Small didn’t fit'); expect(await page.evaluate(() => window.ran)).toEqual(['small', 'base', 'tiny']);
+  await page.locator('#back').click();
+  await go('elysy', await page.evaluate(() => (/Android|iPhone/.test(navigator.userAgent) ? 'tiny' : 'base'))); await expect(page.locator('#song')).toBeVisible();
+  await expect(page.locator('.toast')).toContainText(/ready, but/); expect(await sheet(page)).toEqual(['We sail the silver sea', 'Nobody cares']);
+  await page.locator('#back').click();
+  await go('tiny', 'none'); await expect(page.locator('.toast')).toContainText('lighter choice'); await expect(page.locator('.toast')).not.toContainText('OrtRun');
+});
+
 test('a long title never pushes the page wider while a song is worked on', async ({ page }) => {
   await page.addInitScript(() => { window.Worker = class { postMessage() { setTimeout(() => this.onmessage({ data: { type: 'download', loaded: 1e6, total: 41e6 } }), 100); } terminate() {} }; });
   const wav = Buffer.alloc(44 + 96000); wav.write('RIFF', 0); wav.writeUInt32LE(96036, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(96000, 40);

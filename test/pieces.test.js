@@ -61,3 +61,16 @@ test('overlapping pieces blend into each other', () => {
   const t = new Track(1, 100); t.put(new Float32Array(60).fill(1), 0); t.blend(new Float32Array(60).fill(1), 40);
   const a = t.done(); assert.strictEqual(a.length, 100); assert.ok(a.every((v) => Math.abs(v - 1) < 1e-6));
 });
+
+test('the sound Demucs leaves unfinished is rebuilt as torch would', async () => {
+  const { rebuild } = await import('../src/workers/demucs-tail.js'), { makeFFT } = await import('../src/workers/stft.js');
+  const N = 4096, H = 1024, len = 20000, pad = 1536 + 2048, frames = Math.ceil((len + 2 * 1536) / H) + 1, B = 2049, fft = makeFFT(N), spec = new Float32Array(4 * B * frames);
+  const sig = [(i) => 0.3 * Math.sin(i / 11) + 0.1 * Math.cos(i / 3), (i) => 0.2 * Math.sin(i / 17 + 1)], hann = (i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N);
+  for (let c = 0; c < 2; c++) for (let t = 0; t < frames; t++) {
+    const re = new Float64Array(N), im = new Float64Array(N); for (let i = 0; i < N; i++) re[i] = sig[c](t * H + i - pad) * hann(i) / Math.sqrt(N);
+    fft(re, im); for (let k = 0; k < B; k++) { spec[(2 * c * B + k) * frames + t] = re[k]; spec[((2 * c + 1) * B + k) * frames + t] = im[k]; }
+  }
+  const out = rebuild(spec, frames, len); let worst = 0;
+  for (let c = 0; c < 2; c++) for (let i = 0; i < len; i++) worst = Math.max(worst, Math.abs(out[c][i] - sig[c](i)));
+  assert.ok(worst < 1e-4, `worst ${worst}`);
+});

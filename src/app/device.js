@@ -30,7 +30,7 @@ export const MODELS = [
 ];
 export const ENGINES = [
   { key: 'lrcgen', name: 'LRCGen', sep: 'UVR MDX-Net', sepMb: 67, says: 'Takes the music away first, then times every real lyric word on the voice alone.' },
-  { key: 'elysy', name: 'ELYSY', sep: 'Demucs v4', sepMb: 166, says: 'The same, with a stronger and slower way of taking the music away.' },
+  { key: 'elysy', name: 'ELYSY', sep: 'Demucs v4', sepMb: 166, says: 'The same, with a stronger way of taking the music away.' },
 ];
 const ALIGN_ID = 'Xenova/wav2vec2-base-960h';
 const SUFFIX = { fp32: '', fp16: '_fp16', q8: '_quantized', q4: '_q4', q4f16: '_q4f16' };
@@ -99,10 +99,10 @@ async function showModels() {
     const have = !off && await onDisk(files);
     return `<label class="choice"><input type="radio" name="model" value="${key}"${cur === key ? ' checked' : ''}${off ? ' disabled' : ''}><b>${esc(name)}</b><span class="tagline">${off ? '' : have ? 'On this device' : size(mb)}</span><small>${esc(off || says)}${!off && speed(key) ? ` Takes ${speed(key)}.` : ''}</small></label>`;
   };
-  const auto = plan(best, prefs.lang), heavy = phone ? ' Needs about 2 GB of free memory, even in small pieces.' : '';
+  const auto = plan(best, prefs.lang), heavy = phone ? ' Needs up to 2 GB of free memory, and on a phone can take 10 minutes or more.' : '';
   const engines = await Promise.all(ENGINES.map((e) => {
     const c = choice(e.key);
-    return card(e.key, e.name, e.says + (prefs.lang !== 'en' ? ' Word times by voice work for English only.' : '') + heavy, c.mb, c.files, phone && e.key === 'elysy' && os === 'ios' ? 'Needs more memory than iPhones give a web page.' : '');
+    return card(e.key, e.name, e.says + (prefs.lang !== 'en' ? ' Word times by voice work for English only.' : '') + heavy, c.mb, c.files, '');
   }));
   const plain = await Promise.all(MODELS.map((m) => { const p = plan(m.key, prefs.lang); return card(m.key, m.name, m.says, p.mb, p.files, m.gpu && !hw.gpu ? 'Needs a graphics card this browser can use.' : ''); }));
   $('models').innerHTML = `<div class="choices">${await card('auto', `Best for this device`, `Picks ${auto.model.name} here. ${auto.model.says}`, auto.mb, auto.files)}</div>` +

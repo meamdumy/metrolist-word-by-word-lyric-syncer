@@ -10,19 +10,19 @@
  */
 const DOUBLE = 11, FLOAT = 1;
 
-function readVarint(b, p) {
+export function readVarint(b, p) {
   let v = 0, mul = 1, byte;
   do { byte = b[p++]; v += (byte & 0x7f) * mul; mul *= 128; } while (byte & 0x80);
   return [v, p];
 }
-function varint(v) {
+export function varint(v) {
   const out = [];
   do { let byte = v % 128; v = Math.floor(v / 128); if (v > 0) byte |= 0x80; out.push(byte); } while (v > 0);
   return Uint8Array.from(out);
 }
 
 /** Split a message into fields: [{field, wire, start, end, dataStart, dataEnd}]. */
-function fields(b, from, to) {
+export function fields(b, from, to) {
   const out = [];
   let p = from;
   while (p < to) {
@@ -40,7 +40,7 @@ function fields(b, from, to) {
   return out;
 }
 
-function concat(parts) {
+export function concat(parts) {
   let n = 0;
   for (const p of parts) n += p.length;
   const out = new Uint8Array(n);
@@ -48,7 +48,7 @@ function concat(parts) {
   for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
 }
-const lenField = (field, data) => [varint(field * 8 + 2), varint(data.length), data];
+export const lenField = (field, data) => [varint(field * 8 + 2), varint(data.length), data];
 
 /** TensorProto bytes → patched bytes (or null when it isn't DOUBLE). */
 function patchTensor(b, from, to) {

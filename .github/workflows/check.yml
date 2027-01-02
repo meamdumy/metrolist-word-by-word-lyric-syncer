@@ -103,10 +103,10 @@ jobs:
       - run: npm ci
       - uses: actions/download-artifact@v7
         with: { name: apk }
-      - run: sudo apt-get install -y espeak-ng ffmpeg && espeak-ng -v en-us -s 125 -w one.wav "The harbour lights are humming low tonight. And every boat is drifting home." && ffmpeg -loglevel error -stream_loop 11 -i one.wav -ar 44100 -ac 2 -c:a aac -b:a 256k -t 70 -movflags frag_keyframe+empty_moov+default_base_moof -frag_duration 5000000 clip.m4a && ls -l clip.m4a
+      - run: sudo apt-get install -y espeak-ng ffmpeg && espeak-ng -v en-us -s 125 -w one.wav "The harbour lights are humming low tonight. And every boat is drifting home." && ffmpeg -loglevel error -stream_loop 11 -i one.wav -ar 44100 -ac 2 -c:a aac -b:a 256k -t 70 -movflags frag_keyframe+empty_moov+default_base_moof -frag_duration 5000000 clip.m4a && ffmpeg -loglevel error -i clip.m4a -t 11 -c copy short.m4a && ls -l *.m4a
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: 35, emulator-boot-timeout: 300, target: google_apis, arch: x86_64, profile: pixel_7, disable-animations: true, emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 4096', script: node android/test.mjs emulator.apk clip.m4a }
+        with: { api-level: 35, emulator-boot-timeout: 300, target: google_apis, arch: x86_64, profile: pixel_7, disable-animations: true, emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 4096', script: node android/test.mjs emulator.apk clip.m4a short.m4a }
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: app-screens, path: 'shots', retention-days: 10 }

@@ -4,7 +4,7 @@
  * over three radix-2 FFTs of 2048 points.
  */
 
-function makeFFT(n) {
+export function makeFFT(n) {
   const levels = Math.log2(n) | 0;
   if (1 << levels !== n) throw new Error('FFT size must be a power of two');
   const rev = new Uint32Array(n);

@@ -98,6 +98,15 @@ function left(done, began) {
 const fetching = (what, m) => ({ pct: m.total ? m.loaded / m.total : null, detail: m.total ? `Getting ${what}: ${size(m.loaded / 1e6)} of ${size(m.total / 1e6)}. Only needed once.` : `Getting ${what}` });
 const gpuTrouble = (e) => hw.gpu && !(e instanceof Stopped) && /gpu|adapter|device|shader|buffer|memory|alloc|lost/i.test(String(e && e.message));
 
+/** The model's engine is full. A browser gives it 4 GB at most, whatever the device has. */
+const tooBig = (e) => !(e instanceof Stopped) && /bad_alloc|out of memory|allocation failed|memory access|could not allocate|array buffer|stack size|unreachable|listening model stopped/i.test(String(e && e.message));
+/** Engine messages are for programmers; say what it means instead. */
+function plainly(e) {
+  const m = String((e && e.message) || e);
+  if (tooBig(e)) return 'The model didn’t fit in the memory a browser can use. Pick a lighter choice under Accuracy.';
+  return /OrtRun|ERROR_CODE|onnx|ort-wasm|wasm|webgpu|GPUBuffer|undefined|null|is not a/i.test(m) ? 'The listening model stopped unexpectedly. Try again, or pick another choice under Accuracy.' : m;
+}
+const LIGHTER = { turbo: 'small', medium: 'small', small: 'base', base: 'tiny' };
 async function listen(job, audio) {
   const go = async (p) => {
     let words = [], began = performance.now();
@@ -112,13 +121,14 @@ async function listen(job, audio) {
     });
     return m.words;
   };
-  const p = job.eng ? plan(bestModel(), prefs.lang) : choice().plan;
-  try { return { words: await go(p), name: p.model.name }; }
-  catch (e) {
-    if (!gpuTrouble(e)) throw e;
-    stopWorkers(); noGpu(); job.show({ pct: null, detail: 'The graphics card couldn’t run it. Using the processor instead.' });
-    const q = plan(p.model.gpu ? 'base' : p.model.key, prefs.lang);
-    return { words: await go(q), name: q.model.name };
+  let p = job.eng ? plan(bestModel(), prefs.lang) : choice().plan; const asked = p.model.key;
+  for (;;) {
+    try { if (p.model.key !== asked && job.small) job.warn = `it listened with ${p.model.name}, because ${job.small} didn’t fit in memory.`; return { words: await go(p), name: p.model.name }; }
+    catch (e) {
+      if (gpuTrouble(e)) { stopWorkers(); noGpu(); job.show({ pct: null, detail: 'The graphics card couldn’t run it. Using the processor instead.' }); p = plan(p.model.gpu ? 'base' : p.model.key, prefs.lang); continue; }
+      const less = tooBig(e) && LIGHTER[p.model.key]; if (!less) throw e;
+      stopWorkers(); job.small = job.small || p.model.name; p = plan(less, prefs.lang); job.show({ pct: null, detail: `That didn’t fit in memory. Trying ${p.model.name}.` });
+    }
   }
 }
 /** Take the music away from one stretch of sound. */
@@ -156,6 +166,18 @@ export async function voiceOnly(job, blob, eng) {
   if (!voice) { const ch = two(await decode(blob, SR)); voice = await separate(job, eng, ch[0].slice(), ch[1].slice()); }
   if (workers.split) { workers.split.terminate(); delete workers.split; }          // free its memory before Whisper starts
   return voice;
+}
+/** The voice on its own. If the model won't run here, carry on with the whole mix: lyrics matter more than how. */
+async function tryVoice(job, blob) {
+  for (let go = 0; ; go++) {
+    try { return await voiceOnly(job, blob, job.eng); }
+    catch (e) {
+      if (e instanceof Stopped || job.ctl.signal.aborted || /download|connection|space/i.test(e.message)) throw e;
+      console.warn('voice model:', e.message); stopWorkers();
+      if (!go && hw.gpu) { noGpu(); job.show({ pct: null, detail: 'The graphics card couldn’t run it. Using the processor instead.' }); continue; }     // in a fresh, empty engine
+      job.warn = `${job.eng.name} couldn’t run on this device, so it listened to the whole mix instead. Check the times a little more closely.`; return null;
+    }
+  }
 }
 const english = (lang) => !lang || lang === 'en';
 async function timeWords(job, doc, audio) {
@@ -207,13 +229,13 @@ async function song(job) {
   if (length < 2) throw new Error('That’s too short to have lyrics.');
   const peaks = peaksOf(mix);
   let voice = null;
-  if (job.eng) { job.show({ step: 1, pct: null, detail: 'Opening the voice model' }); voice = await voiceOnly(job, blob, job.eng); }
+  if (job.eng) { job.show({ step: 1, pct: null, detail: 'Opening the voice model' }); voice = await tryVoice(job, blob); }
   job.show({ step: job.eng ? 2 : 1, pct: null, detail: 'Opening the listening model' });
   const { words, name } = await listen(job, voice || mix);
   if (sig.aborted) throw new Stopped();
   if (!words.length) throw new Error('No singing was heard in that song.');
   const cues = C.parseSubtitles(C.wordsToSrt(words));
-  const doc = makeDoc({ cues, kind: 'word', title: meta.title, artist: meta.artist, length, peaks, audio: blob, vocals: voice, lang: prefs.lang, how: job.eng ? `${job.eng.name} with ${name}` : name });
+  const doc = makeDoc({ cues, kind: 'word', title: meta.title, artist: meta.artist, length, peaks, audio: blob, vocals: voice, lang: prefs.lang, how: job.eng && voice ? `${job.eng.name} with ${name}` : name });
   addDoc(doc);
   job.doc = doc;
   job.show({ step: job.steps.length - (job.eng ? 2 : 1), pct: null, detail: `Looking for “${meta.title}”`, live: '' });
@@ -221,10 +243,10 @@ async function song(job) {
   catch (e) { if (sig.aborted) throw new Stopped(); job.warn = e.message; }
   if (job.eng && english(prefs.lang) && doc.state.lyrics) {
     job.show({ step: job.steps.length - 1, pct: 0, detail: 'Timing every word' });
-    await timeWords(job, doc, voice);
+    try { await timeWords(job, doc, voice || mix); } catch (e) { if (e instanceof Stopped) throw e; console.warn('word timer:', e.message); stopWorkers(); job.warn = 'the word timer couldn’t run on this device, so the times are the ones Whisper heard.'; }
   }
   doc.undo = []; emit('doc', doc);
-  learnSpeed(job.key, (performance.now() - began) / 1000 - (job.fetched || 0), length);
+  if (!job.warn) learnSpeed(job.key, (performance.now() - began) / 1000 - (job.fetched || 0), length);
 }
 /** Time the words of a song that already has lyrics, against its sound. */
 async function timing(job) {
@@ -232,7 +254,7 @@ async function timing(job) {
   if (!blob) throw new Error('Add the song first.');
   await hwReady;
   let audio = doc.vocals;
-  if (!audio && job.eng) { job.show({ step: 0, pct: null, detail: 'Opening the voice model' }); audio = doc.vocals = await voiceOnly(job, blob, job.eng); persist(doc, true); }
+  if (!audio && job.eng) { job.show({ step: 0, pct: null, detail: 'Opening the voice model' }); audio = doc.vocals = await tryVoice(job, blob); persist(doc, true); }
   if (!audio) audio = (await track(blob)).mix;
   job.show({ step: job.steps.length - 1, pct: null, detail: 'Opening the word timer' });
   job.count = await timeWords(job, doc, audio);
@@ -269,7 +291,7 @@ async function next() {
     await (job.kind === 'song' ? song(job) : timing(job));
     job.state = 'done';
   } catch (e) {
-    job.state = job.ctl.signal.aborted ? 'stopped' : 'failed'; job.error = e.message;
+    job.state = job.ctl.signal.aborted ? 'stopped' : 'failed'; job.error = plainly(e); if (job.state === 'failed') console.warn('song failed:', e.message);
     stopWorkers();
   }
   if (job.kind === 'song') trying.stop();

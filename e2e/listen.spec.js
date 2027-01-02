@@ -32,6 +32,14 @@ test('LRCGen takes the music away and times every word', async ({ page }) => {
   const text = await page.locator('#file').inputValue(), times = [...text.matchAll(/<(\d\d):(\d\d\.\d+)>/g)].map((m) => +m[1] * 60 + +m[2]);
   expect(times.length).toBe(LINES.join(' ').split(' ').length); for (let i = 1; i < times.length; i++) expect(times[i]).toBeGreaterThanOrEqual(times[i - 1]);
 });
+test('ELYSY fits on a processor too', async ({ page }) => {
+  const t = Date.now(); await start(page, 'elysy');
+  await expect(page.locator('#song')).toBeVisible({ timeout: 400_000 });
+  expect(await result(page)).toEqual(LINES);
+  await expect(page.locator('#matchNote')).toContainText('ELYSY with');                              // not quietly replaced by something else
+  const by = await page.locator('#sumTiming').textContent(); expect(by).toContain('by voice');
+  console.log(`elysy: ${((Date.now() - t) / 1000).toFixed(0)} s, ${by}`);
+});
 test('Stop really stops the work', async ({ page }) => {
   await start(page, 'base');
   await expect.poll(() => page.workers().length, { timeout: 60_000 }).toBeGreaterThan(0);

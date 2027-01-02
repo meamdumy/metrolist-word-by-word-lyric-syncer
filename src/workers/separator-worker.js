@@ -11,6 +11,7 @@
 import * as ort from 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.webgpu.bundle.min.mjs';
 import { makeSTFT } from './stft.js';
 import { doublesToFloats } from './onnx-patch.js';
+import { cutRebuild, rebuild, SPEC, TIME } from './demucs-tail.js';
 import { getModel, forget, threads, rest } from './models.js';
 
 ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
@@ -37,13 +38,14 @@ async function getSession(engine, preferGpu, gentle, lean) {
   });
   let bytes = new Uint8Array(await file.arrayBuffer());
   post({ type: 'status', stage: 'model' });
-  // The Demucs export does part of its inverse STFT in 64-bit floats, which onnxruntime-web can't run.
-  if (engine === 'elysy') bytes = doublesToFloats(bytes).bytes;
+  // Demucs: the unrolled inverse STFT comes off (see demucs-tail.js), and so do any 64-bit constants left elsewhere.
+  if (engine === 'elysy') bytes = doublesToFloats(cutRebuild(bytes).bytes).bytes;
   const tries = preferGpu && typeof navigator !== 'undefined' && navigator.gpu ? ['webgpu', 'wasm'] : ['wasm'];
   let lastErr = null;
   for (const ep of tries) {
     try {
-      session = await ort.InferenceSession.create(bytes, { executionProviders: [ep], graphOptimizationLevel: 'all', ...(lean ? { enableCpuMemArena: false, enableMemPattern: false } : {}) });
+      session = await ort.InferenceSession.create(bytes, { executionProviders: [ep], // On a processor, optimizing Demucs triples its memory (2.4 GB against 0.8) and doesn't make it any faster.
+        graphOptimizationLevel: engine === 'elysy' && ep === 'wasm' ? 'disabled' : 'all', ...(lean ? { enableCpuMemArena: false, enableMemPattern: false } : {}) });
       device = ep; sessionKey = key;
       return session;
     } catch (e) { lastErr = e; }
@@ -67,11 +69,12 @@ async function demucs(sess, L, R, gentle) {
     const began = performance.now(), start = c * stride, end = Math.min(start + SEG, total), len = end - start;
     input.fill(0); input.set(L.subarray(start, end), 0); input.set(R.subarray(start, end), SEG);
     const res = await sess.run({ [sess.inputNames[0]]: new ort.Tensor('float32', input, [1, 2, SEG]) });
-    const stems = res[sess.outputNames[0]].data;              // [1, 4, 2, SEG]; row 3 = vocals
-    const vL = 3 * 2 * SEG, vR = vL + SEG;
+    const spec = res[SPEC], frames = spec.dims[5], size = 4 * spec.dims[4] * frames;      // [1, 4 sources, 2 channels, re/im, bins, frames]
+    const [sL, sR] = rebuild(spec.data.subarray(3 * size, 4 * size), frames, SEG);        // source 3 = vocals
+    const stems = res[TIME].data, vL = 3 * 2 * SEG, vR = vL + SEG;                         // [1, 4, 2, SEG], added to the rebuilt sound
     for (let i = 0; i < len; i++) {
       const w = win[i];
-      outL[start + i] += stems[vL + i] * w; outR[start + i] += stems[vR + i] * w; weight[start + i] += w;
+      outL[start + i] += (stems[vL + i] + sL[i]) * w; outR[start + i] += (stems[vR + i] + sR[i]) * w; weight[start + i] += w;
     }
     post({ type: 'progress', done: c + 1, total: n });
     if (c + 1 < n) await rest(gentle, performance.now() - began);
