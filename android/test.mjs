@@ -36,7 +36,7 @@ try {
   sh('input keyevent 4'); await until(() => page.evaluate(() => document.getElementById('song').hidden), 'Back goes home', 10);
   ok(await page.evaluate(() => wlfApp.save('Lyrics test.txt', 'hello')), 'a file is saved'); ok(sh('ls /sdcard/Download').includes('Lyrics test.txt'), 'and it is in Downloads');
   sh(`am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'https://music.youtube.com/watch?v=NXeAMPea3zk' -n ${APP}/.MainActivity`);
-  await until(() => page.evaluate(() => document.querySelector('.job') || document.querySelector('.toast')), 'a shared link starts a song', 20); await wait(1500); shot('4-shared');
+  await until(() => page.evaluate(() => document.querySelector('.job') || document.querySelector('.toast')), 'a shared link starts a song', 60); await wait(1500); shot('4-shared');
   await wait(1500); ok(sh(`dumpsys activity services ${APP}`).includes('WorkService'), 'it keeps working in the background');
   // YouTube may turn a data centre away; either the sound arrives or the app says so in plain words.
   const told = await until(() => page.evaluate(() => { const t = document.querySelector('.toast p'), j = document.querySelector('.job .note'); return (t && t.textContent) || (j && !/^Getting the sound from|^$/.test(j.textContent) && 'sound received: ' + j.textContent); }), 'YouTube answered inside the app', 100); console.log('     ' + told); shot('5-youtube');

@@ -31,6 +31,7 @@ public class Engine {
         String key = file + plain + gentle;
         if (key.equals(open)) return;
         close();
+        OrtEnvironment.getEnvironment().setTelemetry(false);                                  // nothing about what people do leaves the phone
         try (OrtSession.SessionOptions o = new OrtSession.SessionOptions()) {
             o.setIntraOpNumThreads(threads(gentle));
             o.setOptimizationLevel(plain ? OrtSession.SessionOptions.OptLevel.NO_OPT : OrtSession.SessionOptions.OptLevel.ALL_OPT);
