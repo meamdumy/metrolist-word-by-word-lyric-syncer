@@ -24,29 +24,65 @@ const MODELS = {
 
 const post = (m, t) => self.postMessage(m, t || []);
 
-let session = null, sessionKey = '', device = '';
-async function getSession(engine, preferGpu, gentle, lean) {
-  const key = engine + '|' + preferGpu;
-  if (session && sessionKey === key) return session;
-  if (session) { try { await session.release(); } catch { /* ignore */ } session = null; }
-  post({ type: 'status', stage: 'download' });
-  ort.env.wasm.numThreads = threads(gentle);
+/** The Android app's native engine: no 4 GB ceiling, and every fast core. Same model, same numbers in and out. */
+async function nativeSession(engine, key, gentle) {
+  const name = engine === 'elysy' ? 'elysy-2' : 'lrcgen-1';
+  const ask = async (what, q = {}, body = null) => {
+    const r = await fetch(`/engine/${what}?${new URLSearchParams({ model: name, ...q })}`, { method: 'POST', headers: { 'X-Key': key }, body });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `engine ${r.status}`);
+    return r;
+  };
+  const how = { plain: engine === 'elysy' ? 1 : 0, gentle: gentle ? 1 : 0 };
+  let got = await (await ask('open', how)).json();
+  if (got.missing) { await ask('model', {}, new Blob([await modelFile(engine)])); got = await (await ask('open', how)).json(); }
+  if (!got.ok) throw new Error('the native engine did not start');
+  return {
+    native: true, release: () => ask('close').catch(() => {}),
+    async step(x, shape, want) {
+      const r = await ask('step', { shape: JSON.stringify(shape), want: JSON.stringify(want) }, x), dims = JSON.parse(r.headers.get('X-Dims')), all = new Float32Array(await r.arrayBuffer()); let o = 0;
+      return want.map(([, a, b], i) => { const n = b ? b - a : dims[i].reduce((p, c) => p * c, 1); o += n; return { dims: dims[i], data: all.subarray(o - n, o) }; });
+    },
+  };
+}
+/** One step on whichever engine is open. want: [[output, from, to]…], to = 0 for all of it. */
+async function step(sess, x, shape, want) {
+  if (sess.native) return sess.step(x, shape, want);
+  const res = await sess.run({ [sess.inputNames[0]]: new ort.Tensor('float32', x, shape) });
+  return want.map(([name, a, b]) => { const t = res[name === '*' ? sess.outputNames[0] : name]; return { dims: t.dims, data: b ? t.data.subarray(a, b) : t.data }; });
+}
+async function modelFile(engine) {
   let last = 0;
   const file = await getModel(MODELS[engine].url, (loaded, total) => {
     const now = performance.now();
     if (now - last > 120 || loaded === total) { last = now; post({ type: 'download', loaded, total }); }
   });
-  let bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = new Uint8Array(await file.arrayBuffer());
   post({ type: 'status', stage: 'model' });
   // Demucs: the unrolled inverse STFT comes off (see demucs-tail.js), and so do any 64-bit constants left elsewhere.
-  if (engine === 'elysy') bytes = doublesToFloats(cutRebuild(bytes).bytes).bytes;
+  return engine === 'elysy' ? doublesToFloats(cutRebuild(bytes).bytes).bytes : bytes;
+}
+
+let session = null, sessionKey = '', device = '';
+async function getSession(engine, preferGpu, gentle, lean, key) {
+  const id = engine + '|' + preferGpu + '|' + !!key;
+  if (session && sessionKey === id) return session;
+  if (session) { try { await session.release(); } catch { /* ignore */ } session = null; }
+  post({ type: 'status', stage: 'download' });
+  if (key) {
+    try { session = await nativeSession(engine, key, gentle); device = 'native'; sessionKey = id; return session; }
+    catch (e) { console.warn('native engine:', e.message); if (/download|connection|space/i.test(e.message)) throw e; }          // then the browser's own
+  }
+  ort.env.wasm.numThreads = threads(gentle);
+  const bytes = await modelFile(engine);
   const tries = preferGpu && typeof navigator !== 'undefined' && navigator.gpu ? ['webgpu', 'wasm'] : ['wasm'];
   let lastErr = null;
   for (const ep of tries) {
     try {
-      session = await ort.InferenceSession.create(bytes, { executionProviders: [ep], // On a processor, optimizing Demucs triples its memory (2.4 GB against 0.8) and doesn't make it any faster.
+      session = await ort.InferenceSession.create(bytes, {
+        executionProviders: [ep],
+        // On a processor, optimizing Demucs triples its memory (2.4 GB against 0.8) and doesn't make it any faster.
         graphOptimizationLevel: engine === 'elysy' && ep === 'wasm' ? 'disabled' : 'all', ...(lean ? { enableCpuMemArena: false, enableMemPattern: false } : {}) });
-      device = ep; sessionKey = key;
+      device = ep; sessionKey = id;
       return session;
     } catch (e) { lastErr = e; }
   }
@@ -68,10 +104,9 @@ async function demucs(sess, L, R, gentle) {
   for (let c = 0; c < n; c++) {
     const began = performance.now(), start = c * stride, end = Math.min(start + SEG, total), len = end - start;
     input.fill(0); input.set(L.subarray(start, end), 0); input.set(R.subarray(start, end), SEG);
-    const res = await sess.run({ [sess.inputNames[0]]: new ort.Tensor('float32', input, [1, 2, SEG]) });
-    const spec = res[SPEC], frames = spec.dims[5], size = 4 * spec.dims[4] * frames;      // [1, 4 sources, 2 channels, re/im, bins, frames]
-    const [sL, sR] = rebuild(spec.data.subarray(3 * size, 4 * size), frames, SEG);        // source 3 = vocals
-    const stems = res[TIME].data, vL = 3 * 2 * SEG, vR = vL + SEG;                         // [1, 4, 2, SEG], added to the rebuilt sound
+    const size = 4 * 2049 * 340, from = 3 * 2 * SEG;                                       // [1, 4 sources, 2 channels, re/im, bins, frames]; source 3 = vocals
+    const [spec, wave] = await step(sess, input, [1, 2, SEG], [[SPEC, 3 * size, 4 * size], [TIME, from, from + 2 * SEG]]);
+    const [sL, sR] = rebuild(spec.data, 340, SEG), vL = 0, vR = SEG, stems = wave.data;     // the waveform half, added to the rebuilt sound
     for (let i = 0; i < len; i++) {
       const w = win[i];
       outL[start + i] += (stems[vL + i] + sL[i]) * w; outR[start + i] += (stems[vR + i] + sR[i]) * w; weight[start + i] += w;
@@ -105,8 +140,7 @@ async function mdx(sess, L, R, gentle) {
     const plane = dimF * dimT;
     input.set(sL.re, 0); input.set(sL.im, plane); input.set(sR.re, 2 * plane); input.set(sR.im, 3 * plane);
     for (let p = 0; p < 4; p++) input.fill(0, p * plane, p * plane + 3 * dimT);   // zero the 3 lowest bins
-    const res = await sess.run({ [sess.inputNames[0]]: new ort.Tensor('float32', input, [1, 4, dimF, dimT]) });
-    const o = res[sess.outputNames[0]].data;
+    const o = (await step(sess, input, [1, 4, dimF, dimT], [['*', 0, 0]]))[0].data;
     const tL = istft(o.subarray(0, plane), o.subarray(plane, 2 * plane), dimF, dimT);
     const tR = istft(o.subarray(2 * plane, 3 * plane), o.subarray(3 * plane, 4 * plane), dimF, dimT);
     for (let j = 0; j < actual; j++) {
@@ -125,16 +159,16 @@ async function mdx(sess, L, R, gentle) {
   return vocals;
 }
 
-async function run({ engine, left, right, preferGpu, gentle, lean }) {
+async function run({ engine, left, right, preferGpu, gentle, lean, key }) {
   if (!MODELS[engine]) throw new Error('Unknown vocal model');
-  let sess = await getSession(engine, preferGpu !== false, gentle, lean);
+  let sess = await getSession(engine, preferGpu !== false, gentle, lean, key);
   post({ type: 'status', stage: 'separate', device });
   const go = (s) => (engine === 'elysy' ? demucs(s, left, right, gentle) : mdx(s, left, right, gentle));
   let vocals;
   try { vocals = await go(sess); }
   catch (e) {
-    if (device !== 'webgpu') throw e;
-    // Some graphics cards can't run every layer: the processor always can.
+    if (device !== 'webgpu' && device !== 'native') throw e;
+    console.warn(device, 'engine:', e.message);                        // the browser's processor path is the last resort
     sess = await getSession(engine, false, gentle, lean);
     post({ type: 'status', stage: 'separate', device });
     vocals = await go(sess);

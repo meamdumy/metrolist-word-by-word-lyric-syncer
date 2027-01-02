@@ -32,6 +32,21 @@ test('LRCGen takes the music away and times every word', async ({ page }) => {
   const text = await page.locator('#file').inputValue(), times = [...text.matchAll(/<(\d\d):(\d\d\.\d+)>/g)].map((m) => +m[1] * 60 + +m[2]);
   expect(times.length).toBe(LINES.join(' ').split(' ').length); for (let i = 1; i < times.length; i++) expect(times[i]).toBeGreaterThanOrEqual(times[i - 1]);
 });
+test.describe('without every core (as inside the Android app)', () => {
+  test.use({ serviceWorkers: 'block' });
+  test('several listeners share a longer song and put it back in order', async ({ page }) => {
+    const one = fs.readFileSync(process.env.CLIP), sound = one.subarray(44), times = 7, wav = Buffer.concat([one.subarray(0, 44), ...Array(times).fill(sound)]);
+    wav.writeUInt32LE(36 + sound.length * times, 4); wav.writeUInt32LE(sound.length * times, one.indexOf('data') + 4);
+    await page.addInitScript(() => { localStorage.setItem('wlf.prefs', JSON.stringify({ model: 'tiny', pieces: 'on' })); sessionStorage.setItem('cores', '1'); });
+    await page.route('https://lrclib.net/**', (r) => r.fulfill({ json: [], headers: { 'access-control-allow-origin': '*' } }));
+    await page.goto('/'); expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(false); const cores = await page.evaluate(() => navigator.hardwareConcurrency);
+    await page.locator('#files').setInputFiles({ name: 'Linux - Long.wav', mimeType: 'audio/wav', buffer: wav });
+    let most = 0; const t = Date.now(); while (!(await page.locator('#song').isVisible())) { most = Math.max(most, page.workers().length); await page.waitForTimeout(300); if (Date.now() - t > 300_000) throw new Error('too slow'); }
+    const text = (await result(page)).join(' ').toLowerCase(), boats = (text.match(/drifting home/g) || []).length; console.log(`side by side: ${most} listeners on ${cores} cores, ${((Date.now() - t) / 1000).toFixed(0)} s, ${boats} of ${times} verses`);
+    expect(most).toBeGreaterThan(1); expect(boats).toBeGreaterThanOrEqual(times - 1);
+    await page.locator('#views [data-view=file]').click(); const at = [...(await page.locator('#file').inputValue()).matchAll(/^\[(\d\d):(\d\d\.\d+)\]/gm)].map((m) => +m[1] * 60 + +m[2]); for (let i = 1; i < at.length; i++) expect(at[i]).toBeGreaterThanOrEqual(at[i - 1]);
+  });
+});
 test('ELYSY fits on a processor too', async ({ page }) => {
   const t = Date.now(); await start(page, 'elysy');
   await expect(page.locator('#song')).toBeVisible({ timeout: 400_000 });

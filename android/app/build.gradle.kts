@@ -51,6 +51,11 @@ android {
     lint { abortOnError = true; disable += listOf("SetJavaScriptEnabled", "OldTargetApi", "GradleDependency", "AndroidGradlePluginVersion") }
 }
 
+dependencies {
+    // Runs the voice models natively (MIT). The same version as the page uses in a browser.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.31.1")
+}
+
 chaquopy {
     defaultConfig {
         version = "3.13"

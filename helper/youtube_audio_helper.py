@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 HOST, PORT = "127.0.0.1", int(os.environ.get("WLF_PORT", "47823"))
 SITE = os.environ.get("SRT_SITE", "https://meamdumy.github.io/metrolist-word-by-word-lyric-syncer/")
 ORIGINS = re.compile(r"^(https://meamdumy\.github\.io|https?://(localhost|127\.0\.0\.1)(:\d+)?)$")
@@ -41,6 +41,8 @@ UPDATE_EVERY = 5 * 24 * 3600            # YouTube changes often, and yt-dlp foll
 LOCK = threading.Lock()                 # one download at a time
 folder = None                           # the page's own files, when they are on this device (the Android app)
 engine = None                           # the JavaScript engine the Android app brings along
+native = None                           # …and its native model runner: {"run": object, "folder": Path, "key": str}
+MODELS = {"elysy-2": 200_000_000, "lrcgen-1": 100_000_000}      # the only files it takes, and their largest size
 
 
 # ---------- its own little home ----------
@@ -205,7 +207,7 @@ class Handler(BaseHTTPRequestHandler):
         if ORIGINS.match(origin):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Access-Control-Allow-Private-Network", "true")
-            self.send_header("Access-Control-Expose-Headers", "X-Title, X-Artist, X-Track, X-Duration")
+            self.send_header("Access-Control-Expose-Headers", "X-Title, X-Artist, X-Track, X-Duration, X-Dims")
         self.send_header("Vary", "Origin")
         # These let the page use every processor core.
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
@@ -232,7 +234,65 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         if not self.allowed():
             return self.json(403, {"error": "This helper only answers the Whisper Lyric Fetcher page."})
-        self.send(204, b"", "text/plain", [("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS"), ("Access-Control-Allow-Headers", "*")])
+        self.send(204, b"", "text/plain", [("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS"), ("Access-Control-Allow-Headers", "*")])
+
+    # ---------- the Android app's native model runner ----------
+    def do_POST(self):
+        import hmac
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        size = int(self.headers.get("Content-Length") or 0)
+        if not (native and self.allowed() and hmac.compare_digest(self.headers.get("X-Key", ""), native["key"])):
+            self.close_connection = True
+            return self.json(404, {"error": "Not found"})
+        name = q.get("model", "")
+        try:
+            if u.path not in ("/engine/close", "/engine/clear") and (name not in MODELS or size > MODELS[name]):
+                raise ValueError("unknown model")
+            file = native["folder"] / (name or "none")
+            if u.path == "/engine/model":                       # keep a model the page has downloaded
+                native["folder"].mkdir(parents=True, exist_ok=True)
+                part, left = file.with_suffix(".part"), size
+                with open(part, "wb") as out:
+                    while left:
+                        data = self.rfile.read(min(left, 1 << 20))
+                        if not data:
+                            raise ConnectionError("the model stopped arriving")
+                        out.write(data)
+                        left -= len(data)
+                for old in native["folder"].glob(name.rsplit("-", 1)[0] + "-*"):
+                    if old != part:
+                        old.unlink()
+                part.replace(file)
+                return self.json(200, {"ok": True})
+            data = self.rfile.read(size)
+            if u.path == "/engine/open":
+                if not file.exists():
+                    return self.json(200, {"ok": False, "missing": True})
+                native["run"].load(str(file), q.get("plain") == "1", q.get("gentle") == "1")
+                return self.json(200, {"ok": True, "cores": native["run"].cores()})
+            if u.path == "/engine/step":
+                from java import jarray, jbyte, jint, jlong
+                from java.lang import String
+                want = json.loads(q["want"])
+                dims = jarray(jarray(jlong))([[] for _ in want])
+                got = native["run"].run(jarray(jbyte)(data), jarray(jlong)(json.loads(q["shape"])), jarray(String)([w[0] for w in want]),
+                                        jarray(jint)([w[1] for w in want]), jarray(jint)([w[2] for w in want]), dims)
+                return self.send(200, bytes(got), "application/octet-stream", [("Cache-Control", "no-store"), ("X-Dims", json.dumps([list(d) for d in dims]))])
+            if u.path == "/engine/close":
+                native["run"].close()
+                return self.json(200, {"ok": True})
+            if u.path == "/engine/clear":
+                native["run"].close()
+                shutil.rmtree(native["folder"], ignore_errors=True)
+                return self.json(200, {"ok": True})
+            return self.json(404, {"error": "Not found"})
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+        except Exception as err:  # noqa: BLE001
+            print("Engine:", err, flush=True)
+            self.close_connection = True
+            self.json(500, {"error": str(err)[:300]})
 
     def do_HEAD(self):
         self.do_GET()
@@ -335,10 +395,11 @@ def newest(where):
     mark.touch()
 
 
-def serve(site_folder=None, port=PORT, js=None, updates=None):
+def serve(site_folder=None, port=PORT, js=None, updates=None, runner=None, models=None, key=""):
     """Used by the Android app: answer in the background, with the page's files from site_folder."""
-    global folder, engine
+    global folder, engine, native
     folder, engine = site_folder, js
+    native = {"run": runner, "folder": Path(models), "key": key} if runner and key else None
     if updates:
         sys.path[:0] = [str(w) for w in Path(updates).glob("*.whl")]
 

@@ -46,6 +46,7 @@ try {
     const t = Date.now(); await until(() => page.evaluate(() => !document.querySelector('.job')), 'the last song is put away', 20);
     await page.evaluate(() => { const r = document.getElementById('pieceMb'); r.value = 0.5; r.dispatchEvent(new Event('input')); window.saw = []; new MutationObserver(() => { const t = document.querySelector('.job .note'); if (t && /piece/.test(t.textContent) && !window.saw.includes(t.textContent)) window.saw.push(t.textContent); }).observe(document.getElementById('jobs'), { childList: true, subtree: true, characterData: true }); wlfFile('/shared/clip.m4a', 'Someone - Harbour.m4a', 'audio/mp4'); return 1; }); await wait(6000); shot('6-listening');
     await until(() => page.evaluate(() => !document.getElementById('song').hidden), 'it listens and opens the song', 420); console.log(`     in ${Math.round((Date.now() - t) / 1000)} s: ` + await page.evaluate(() => [...document.querySelectorAll('#sheet .ln p')].map((x) => x.innerText.replace(/\s+/g, ' ')).join(' / '))); await wait(600); shot('7-song');
+    console.log('     ' + JSON.stringify(await page.evaluate(() => ({ memory: navigator.deviceMemory, cores: navigator.hardwareConcurrency }))));
     const saw = await page.evaluate(() => window.saw); console.log('     ' + saw.join(' | ')); ok(saw.length > 1, 'it worked in pieces, as phones do');
     ok(await page.evaluate(() => /every boat is drifting home/i.test(document.getElementById('sheet').innerText)), 'and heard the words'); await wait(1500);
     if (process.argv[4]) {                                        // the heaviest choice, on the one core a web view gets
@@ -53,7 +54,7 @@ try {
       await page.evaluate(() => { document.getElementById('back').click(); document.querySelector('#openModels').click(); }); await until(() => page.evaluate(() => { const r = document.querySelector('#models input[value=elysy]'); if (r) { r.click(); return true; } }), 'ELYSY can be picked', 20);
       await page.evaluate(() => { document.querySelector('#dModels [data-close]').click(); wlfFile('/shared/short.m4a', 'Someone - Short.m4a', 'audio/mp4'); return 1; });
       await until(() => page.evaluate(() => !document.getElementById('song').hidden), 'ELYSY finishes on Android', 900); const how = await page.evaluate(() => document.getElementById('matchNote').textContent + ' | ' + ((document.querySelector('.toast p') || {}).textContent || '') + ' | ' + document.querySelectorAll('#sheet .ln').length + ' lines'); console.log(`     in ${Math.round((Date.now() - t2) / 1000)} s: ${how}`); shot('9-elysy');
-      ok(!/couldn.t run|didn.t fit/.test(how), 'with the voice model itself, not a stand-in');
+      ok(!/couldn.t run|didn.t fit/.test(how), 'with the voice model itself, not a stand-in'); ok(await page.evaluate(() => document.documentElement.dataset.engine) === 'native', 'on the app’s own engine, outside the browser');
     }
   }
   const engine = sh(`run-as ${APP} sh -c 'ls files/site; ls files/updates 2>/dev/null'`); console.log(engine);

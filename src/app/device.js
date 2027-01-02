@@ -37,7 +37,14 @@ const SUFFIX = { fp32: '', fp16: '_fp16', q8: '_quantized', q4: '_q4', q4f16: '_
 const hf = (id, f) => `https://huggingface.co/${id}/resolve/main/onnx/${f}.onnx`;
 export const alignMb = () => (hw.f16 ? 189 : 95);
 
-export const bestModel = () => (phone ? (hw.gpu ? 'base' : 'tiny') : hw.f16 ? 'turbo' : hw.gpu ? 'small' : 'base');
+/** How many listeners can work side by side. Where the browser lets one model use every core (or there's a graphics
+ *  card), that's one; elsewhere, such as inside the Android app, each gets a core of its own. */
+export function listeners(mb = 100) {
+  if (hw.gpu || self.crossOriginIsolated) return 1;
+  const mem = navigator.deviceMemory || 4, room = mem >= 8 ? 4 : mem >= 4 ? 2 : 1;
+  return Math.max(1, Math.min(room, mb > 200 ? 2 : 4, Math.floor(hw.cores / (prefs.gentle ? 4 : 2))));
+}
+export const bestModel = () => (phone ? (hw.gpu || listeners() >= 3 ? 'base' : 'tiny') : hw.f16 ? 'turbo' : hw.gpu ? 'small' : 'base');
 export const engineOf = (key) => ENGINES.find((e) => e.key === key) || null;
 export function plan(key, lang) {
   let m = MODELS.find((x) => x.key === key) || MODELS.find((x) => x.key === bestModel());
@@ -67,6 +74,7 @@ async function usage() {
   return { mb: n / 1e6 };
 }
 async function clearModels() {
+  if (app && app.engineKey) fetch('/engine/clear', { method: 'POST', headers: { 'X-Key': app.engineKey() } }).catch(() => {});
   try { await (await navigator.storage.getDirectory()).removeEntry('models', { recursive: true }); } catch { /* nothing there */ }
 }
 
@@ -110,10 +118,10 @@ async function showModels() {
     (disk.mb > 1 ? `<div class="row2"><p class="note" style="flex:1">Models are using ${size(disk.mb)} on this device.</p><button class="btn" id="clearModels">Delete them</button></div>` : '');
   const clr = $('clearModels');
   if (clr) clr.onclick = async () => { await clearModels(); say('Models deleted. They download again when you need them.'); showModels(); showUsing(); };
-  const threads = self.crossOriginIsolated ? `${hw.cores} processor cores` : 'one processor core';
+  const lanes = listeners(), threads = self.crossOriginIsolated ? `${hw.cores} processor cores` : lanes > 1 ? `${lanes} processor cores` : 'one processor core';
   $('deviceNote').innerHTML = hw.gpu ? 'Using your graphics card (WebGPU).'
     : os === 'linux' ? `Your browser isn’t offering its graphics card, so this uses ${threads}. To turn it on in Chrome or Chromium on Linux, open <code>chrome://flags/#enable-unsafe-webgpu</code> and <code>chrome://flags/#enable-vulkan</code>, set both to Enabled and restart it.`
-      : app ? `This uses ${threads}. Chrome on this phone may be able to use the graphics chip, which is much faster. <button class="text-btn" id="inChrome">Open in Chrome</button>`
+      : app ? `Listening uses ${threads}, and LRCGen and ELYSY run on the phone’s own engine with every fast core. Chrome on this phone may also be able to use the graphics chip. <button class="text-btn" id="inChrome">Open in Chrome</button>`
         : `Your browser isn’t offering a graphics card, so this uses ${threads}. ${os === 'ios' ? 'iOS 26 and newer is much faster.' : 'An up-to-date Chrome or Edge is usually much faster.'}`;
   if ($('inChrome')) $('inChrome').onclick = () => app.openInBrowser();
 }

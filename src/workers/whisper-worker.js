@@ -89,7 +89,7 @@ function dropHallucinations(words) {
   return out;
 }
 
-async function run({ model, device, dtype, audio, language, win, step, debug, gentle }) {
+async function run({ model, device, dtype, audio, language, win, step, debug, gentle, part }) {
   const t0 = performance.now();
   WINDOW = win || 30; STEP = step || 25;
   const transcriber = await load(model, device, dtype, gentle);
@@ -98,6 +98,7 @@ async function run({ model, device, dtype, audio, language, win, step, debug, ge
   const all = [];
   post({ type: 'status', stage: 'transcribe' });
   for (let k = 0; k < count; k++) {
+    if (part && k % part.of !== part.index) continue;            // another listener has this stretch
     const began = performance.now(), ws = k * STEP, we = Math.min(total, ws + WINDOW);
     const from = Math.floor(ws * SR), to = Math.floor(we * SR);
     const keepFrom = k === 0 ? 0 : ws + (WINDOW - STEP) / 2;
@@ -205,6 +206,7 @@ function logitsF32(t) {
 }
 
 async function alignLines({ audio, lines, dtype, normalize, gpu, gentle }) {
+  if (!gpu && asr && asr.dispose) { try { await asr.dispose(); } catch { /* ignore */ } asr = null; asrKey = ''; }          // Whisper has done its part: make room
   try {
     await loadCTC(dtype, gpu, gentle);
     if (gpu) await ctc({ input_values: new Tensor('float32', new Float32Array(SR), [1, SR]) });   // graphics card check

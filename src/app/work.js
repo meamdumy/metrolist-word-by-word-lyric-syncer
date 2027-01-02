@@ -5,7 +5,7 @@ import * as C from '../core.js';
 import * as R from '../rows.js';
 import { emit, say, app, size } from './base.js';
 import { prefs } from './prefs.js';
-import { hw, hwReady, noGpu, choice, plan, bestModel, engineOf, learnSpeed, inPieces } from './device.js';
+import { hw, hwReady, noGpu, choice, plan, bestModel, engineOf, learnSpeed, inPieces, listeners } from './device.js';
 import { makeDoc, addDoc, commit, loadSound, persist, trying } from './store.js';
 import { find, rank, nameParts } from './lyrics.js';
 import { fetchAudio } from './youtube.js';
@@ -18,14 +18,26 @@ class Stopped extends Error {}
 /* ---------- workers ---------- */
 const workers = {}, files = { hear: 'whisper-worker.js', split: 'separator-worker.js' };
 let idle = 0;
-function stopWorkers() { for (const k in workers) { workers[k].terminate(); delete workers[k]; } }
+/** The app's native engine keeps its model open between steps: let go of it when the voice work ends. */
+function freeNative() { if (app && app.engineKey) fetch('/engine/close', { method: 'POST', headers: { 'X-Key': app.engineKey() } }).catch(() => {}); }
+function stopWorkers() { if (workers.split) freeNative(); for (const k in workers) { workers[k].terminate(); delete workers[k]; } }
+/** Share work between n listeners. The first starts alone, so the model is only downloaded once; the rest join when it's
+ *  ready. Whatever one of them can't finish, the first does afterwards. one(name, index, ready) → promise. */
+async function side(n, one) {
+  let go; const ready = new Promise((r) => { go = r; }), first = one('hear', 0, go); first.catch(go);
+  const rest = Array.from({ length: n - 1 }, (_, i) => ready.then(() => one('hear' + (i + 1), i + 1, () => {})).then((v) => ({ v }), (e) => ({ e })));
+  const out = [await first];
+  for (const [i, x] of (await Promise.all(rest)).entries()) { if (x.e instanceof Stopped) throw x.e; out.push(x.e ? await one('hear', i + 1, () => {}) : x.v); }
+  for (const k in workers) if (/^hear\d/.test(k)) { workers[k].terminate(); delete workers[k]; }
+  return out;
+}
 function ask(which, msg, move, signal, heardBack) {
   return new Promise((res, rej) => {
     if (signal.aborted) { rej(new Stopped()); return; }
     clearTimeout(idle);
     let w = workers[which];
     if (!w) {
-      try { w = workers[which] = new Worker(files[which], { type: 'module' }); }
+      try { w = workers[which] = new Worker(files[which.replace(/\d+$/, '')], { type: 'module' }); }
       catch { rej(new Error('This browser can’t run the listening models. Use an up-to-date Chrome, Edge, Firefox or Safari.')); return; }
     }
     const off = () => signal.removeEventListener('abort', stop);
@@ -109,17 +121,17 @@ function plainly(e) {
 const LIGHTER = { turbo: 'small', medium: 'small', small: 'base', base: 'tiny' };
 async function listen(job, audio) {
   const go = async (p) => {
-    let words = [], began = performance.now();
-    const m = await ask('hear', { type: 'run', model: p.id, device: p.device, dtype: p.dtype, audio, language: prefs.lang === 'auto' || /\.en_/.test(p.id) ? null : prefs.lang, gentle: prefs.gentle }, null, job.ctl.signal, (m) => {
-      if (m.type === 'download') job.show(fetching(`the ${p.model.name} model`, m));
-      else if (m.stage === 'model') job.show({ pct: null, detail: `Starting ${p.model.name}` });
-      else if (m.stage === 'transcribe') { began = performance.now(); job.show({ pct: 0, detail: 'Listening' }); }
+    const stretch = [], n = p.device === 'wasm' ? Math.min(listeners(p.mb), Math.ceil(audio.length / HZ / 25)) : 1; let began = performance.now(), done = 0;
+    await side(n, (who, index, ready) => ask(who, { type: 'run', model: p.id, device: p.device, dtype: p.dtype, audio, part: n > 1 ? { index, of: n } : null, language: prefs.lang === 'auto' || /\.en_/.test(p.id) ? null : prefs.lang, gentle: prefs.gentle }, null, job.ctl.signal, (m) => {
+      if (m.type === 'download') { if (!index) job.show(fetching(`the ${p.model.name} model`, m)); }
+      else if (m.stage === 'model') { if (!index) job.show({ pct: null, detail: `Starting ${p.model.name}` }); }
+      else if (m.stage === 'transcribe') { ready(); if (!index) { began = performance.now(); job.show({ pct: 0, detail: 'Listening' }); } }
       else if (m.type === 'window') {
-        words = words.concat(m.words); const d = (m.index + 1) / m.count;
-        job.show({ pct: d, detail: `Listening: ${Math.round(d * 100)}%${left(d, began)}`, live: words.slice(-22).map((w) => (prefs.censor ? C.censorWord(w.text, prefs.censorStyle) : w.text)).join(' ').replace(/ (?=[-,.!?])/g, '') });
-      }
-    });
-    return m.words;
+        if (!stretch[m.index]) done++; stretch[m.index] = m.words; const d = done / m.count, now = []; for (let i = m.index; i >= 0 && now.length < 22 && stretch[i]; i--) now.unshift(...stretch[i]);
+        job.show({ pct: d, detail: `Listening: ${Math.round(d * 100)}%${left(d, began)}`, live: now.slice(-22).map((w) => (prefs.censor ? C.censorWord(w.text, prefs.censorStyle) : w.text)).join(' ').replace(/ (?=[-,.!?])/g, '') });
+      } else if (m.type === 'done' && n === 1) stretch[0] = stretch[0] || m.words;
+    }).then((m) => { if (n === 1) stretch.all = m.words; }));
+    return stretch.all || stretch.flat();
   };
   let p = job.eng ? plan(bestModel(), prefs.lang) : choice().plan; const asked = p.model.key;
   for (;;) {
@@ -134,10 +146,10 @@ async function listen(job, audio) {
 /** Take the music away from one stretch of sound. */
 async function separate(job, eng, L, R2, where) {
   let began = 0; const part = where ? ` (piece ${where[0]} of ${where[1]})` : '', all = (d) => (where ? (where[0] - 1 + d) / where[1] : d);
-  const m = await ask('split', { type: 'run', engine: eng.key, left: L, right: R2, preferGpu: hw.gpu, gentle: prefs.gentle, lean: inPieces() }, [L.buffer, R2.buffer], job.ctl.signal, (m) => {
+  const m = await ask('split', { type: 'run', engine: eng.key, left: L, right: R2, preferGpu: hw.gpu, gentle: prefs.gentle, lean: inPieces(), key: app && app.engineKey && !job.plain ? app.engineKey() : '' }, [L.buffer, R2.buffer], job.ctl.signal, (m) => {
     if (m.type === 'download') job.show(fetching(`the ${eng.sep} voice model`, m));
     else if (m.stage === 'model') job.show({ pct: null, detail: `Starting ${eng.sep}` });
-    else if (m.stage === 'separate') { began = performance.now(); if (!where || where[0] === 1) job.began = began; job.show({ pct: all(0), detail: 'Taking the music away' + part }); }
+    else if (m.stage === 'separate') { document.documentElement.dataset.engine = m.device; began = performance.now(); if (!where || where[0] === 1) job.began = began; job.show({ pct: all(0), detail: 'Taking the music away' + part }); }
     else if (m.type === 'progress') { const d = all(m.done / m.total); job.show({ pct: d, detail: `Taking the music away${part}: ${Math.round(d * 100)}%${left(d, job.began || began)}` }); }
   });
   return to16k(m.vocals, 44100);
@@ -164,7 +176,7 @@ export async function voiceOnly(job, blob, eng) {
     if (voice !== false) voice = t.done();
   }
   if (!voice) { const ch = two(await decode(blob, SR)); voice = await separate(job, eng, ch[0].slice(), ch[1].slice()); }
-  if (workers.split) { workers.split.terminate(); delete workers.split; }          // free its memory before Whisper starts
+  if (workers.split) { workers.split.terminate(); delete workers.split; freeNative(); }          // free its memory before Whisper starts
   return voice;
 }
 /** The voice on its own. If the model won't run here, carry on with the whole mix: lyrics matter more than how. */
@@ -183,11 +195,12 @@ const english = (lang) => !lang || lang === 'en';
 async function timeWords(job, doc, audio) {
   const before = doc.state.lyrics ? 'lyrics' : 'heard';
   const res = await R.alignRows(doc.state[before], audio.length / HZ, async (lines) => {
-    const m = await ask('hear', { type: 'align', audio, lines: lines.map((l) => ({ ...l, start: l.start, end: l.end })), gpu: hw.f16, gentle: prefs.gentle }, null, job.ctl.signal, (m) => {
-      if (m.type === 'download') job.show(fetching('the word timer', m));
-      else if (m.type === 'align-progress') job.show({ pct: m.done / m.total, detail: `Timing every word: line ${m.done} of ${m.total}` });
-    });
-    return m.lines;
+    const n = hw.f16 ? 1 : Math.min(listeners(), lines.length), seen = [], parts = await side(n, (who, index, ready) => ask(who, { type: 'align', audio, lines: lines.filter((_, i) => i % n === index), gpu: hw.f16, gentle: prefs.gentle }, null, job.ctl.signal, (m) => {
+      if (m.type === 'download') { if (!index) job.show(fetching('the word timer', m)); }
+      else if (m.stage === 'align') ready();
+      else if (m.type === 'align-progress') { seen[index] = m.done; const d = seen.reduce((a, x) => a + (x || 0), 0); job.show({ pct: d / lines.length, detail: `Timing every word: line ${Math.min(d, lines.length)} of ${lines.length}` }); }
+    }).then((m) => m.lines));
+    return lines.map((_, i) => parts[i % n][Math.floor(i / n)]);
   });
   if (res.count) commit(doc, { [before]: res.rows });
   return res.count;

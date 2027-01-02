@@ -51,6 +51,8 @@ public class MainActivity extends Activity {
     private static final int PICK = 1;
     private static final String PAGE = "http://127.0.0.1:47823/";
     private static boolean serving = false;
+    /** Only this app's page knows it, so no other app on the phone can use the engine. */
+    private static final String KEY = new java.math.BigInteger(160, new java.security.SecureRandom()).toString(36);
 
     private FrameLayout root;
     private WebView web;
@@ -95,7 +97,7 @@ public class MainActivity extends Activity {
                     wipe(new File(site, "shared"));
                     if (!Python.isStarted()) Python.start(new AndroidPlatform(getApplicationContext()));
                     String engine = getApplicationInfo().nativeLibraryDir + "/libqjs.so";
-                    Python.getInstance().getModule("youtube_audio_helper").callAttr("serve", site.getPath(), 47823, new File(engine).exists() ? engine : null, new File(getFilesDir(), "updates").getPath());
+                    Python.getInstance().getModule("youtube_audio_helper").callAttr("serve", site.getPath(), 47823, new File(engine).exists() ? engine : null, new File(getFilesDir(), "updates").getPath(), new Engine(), new File(getFilesDir(), "engine").getPath(), KEY);
                     serving = true;
                 }
             }
@@ -304,6 +306,9 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void tell(String title, String text) { WorkService.done(MainActivity.this, title, text); }
+
+        @JavascriptInterface
+        public String engineKey() { return KEY; }
 
         @JavascriptInterface
         public void openInBrowser() { keepAwake(true); runOnUiThread(() -> outside(Uri.parse(PAGE))); }
