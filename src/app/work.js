@@ -160,7 +160,7 @@ const two = (ab) => [ab.getChannelData(0), ab.getChannelData(ab.numberOfChannels
  * doubtful ends are dropped. Lengths are in samples at 44.1 kHz and follow separator-worker.js. */
 const STEPS = { lrcgen: { step: 195840, window: 261120 }, elysy: { step: 257985, window: 343980 } };
 export async function voiceOnly(job, blob, eng) {
-  const SR = 44100, { step, window: win } = STEPS[eng.key], ps = inPieces() ? await cut(blob, { size: prefs.pieceMb * PIECE, lead: (2 * win + step) / SR + 0.1, least: 25 }) : null;
+  const SR = 44100, { step, window: win } = STEPS[eng.key], ps = inPieces() ? await cut(blob, { size: prefs.pieceMb * PIECE, lead: (2 * win + step) / SR + 0.1, least: (navigator.deviceMemory || 4) >= 4 ? 60 : 25 }) : null;      // very short pieces would be mostly overlap
   let voice = null;
   if (ps && ps.length > 1) {
     const j = new Joiner(SR), t = new Track(ps.reduce((n, p) => n + p.seconds, 0), HZ), at16 = (n) => Math.round(n * HZ / SR);

@@ -107,7 +107,7 @@ async function showModels() {
     const have = !off && await onDisk(files);
     return `<label class="choice"><input type="radio" name="model" value="${key}"${cur === key ? ' checked' : ''}${off ? ' disabled' : ''}><b>${esc(name)}</b><span class="tagline">${off ? '' : have ? 'On this device' : size(mb)}</span><small>${esc(off || says)}${!off && speed(key) ? ` Takes ${speed(key)}.` : ''}</small></label>`;
   };
-  const auto = plan(best, prefs.lang), heavy = phone ? ' Needs up to 2 GB of free memory, and on a phone can take 10 minutes or more.' : '';
+  const auto = plan(best, prefs.lang), heavy = app ? ' Runs on the phone’s own engine. Needs up to 2 GB of free memory and takes a few minutes.' : phone ? ' Needs up to 2 GB of free memory, and in a phone’s browser can take 10 minutes or more.' : '';
   const engines = await Promise.all(ENGINES.map((e) => {
     const c = choice(e.key);
     return card(e.key, e.name, e.says + (prefs.lang !== 'en' ? ' Word times by voice work for English only.' : '') + heavy, c.mb, c.files, '');
