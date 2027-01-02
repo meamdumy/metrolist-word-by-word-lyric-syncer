@@ -45,7 +45,7 @@ async function nativeSession(engine, key, gentle) {
   };
 }
 /** One step on whichever engine is open. want: [[output, from, to]…], to = 0 for all of it. */
-async function step(sess, x, shape, want) {
+async function infer(sess, x, shape, want) {
   if (sess.native) return sess.step(x, shape, want);
   const res = await sess.run({ [sess.inputNames[0]]: new ort.Tensor('float32', x, shape) });
   return want.map(([name, a, b]) => { const t = res[name === '*' ? sess.outputNames[0] : name]; return { dims: t.dims, data: b ? t.data.subarray(a, b) : t.data }; });
@@ -105,7 +105,7 @@ async function demucs(sess, L, R, gentle) {
     const began = performance.now(), start = c * stride, end = Math.min(start + SEG, total), len = end - start;
     input.fill(0); input.set(L.subarray(start, end), 0); input.set(R.subarray(start, end), SEG);
     const size = 4 * 2049 * 340, from = 3 * 2 * SEG;                                       // [1, 4 sources, 2 channels, re/im, bins, frames]; source 3 = vocals
-    const [spec, wave] = await step(sess, input, [1, 2, SEG], [[SPEC, 3 * size, 4 * size], [TIME, from, from + 2 * SEG]]);
+    const [spec, wave] = await infer(sess, input, [1, 2, SEG], [[SPEC, 3 * size, 4 * size], [TIME, from, from + 2 * SEG]]);
     const [sL, sR] = rebuild(spec.data, 340, SEG), vL = 0, vR = SEG, stems = wave.data;     // the waveform half, added to the rebuilt sound
     for (let i = 0; i < len; i++) {
       const w = win[i];
@@ -140,7 +140,7 @@ async function mdx(sess, L, R, gentle) {
     const plane = dimF * dimT;
     input.set(sL.re, 0); input.set(sL.im, plane); input.set(sR.re, 2 * plane); input.set(sR.im, 3 * plane);
     for (let p = 0; p < 4; p++) input.fill(0, p * plane, p * plane + 3 * dimT);   // zero the 3 lowest bins
-    const o = (await step(sess, input, [1, 4, dimF, dimT], [['*', 0, 0]]))[0].data;
+    const o = (await infer(sess, input, [1, 4, dimF, dimT], [['*', 0, 0]]))[0].data;
     const tL = istft(o.subarray(0, plane), o.subarray(plane, 2 * plane), dimF, dimT);
     const tR = istft(o.subarray(2 * plane, 3 * plane), o.subarray(3 * plane, 4 * plane), dimF, dimT);
     for (let j = 0; j < actual; j++) {

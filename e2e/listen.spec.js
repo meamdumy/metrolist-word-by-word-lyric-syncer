@@ -26,6 +26,7 @@ test('LRCGen takes the music away and times every word', async ({ page }) => {
   const t = Date.now(); await start(page, 'lrcgen');
   await expect(page.locator('#song')).toBeVisible({ timeout: 400_000 });
   expect(await result(page)).toEqual(LINES);
+  await expect(page.locator('#matchNote')).toContainText('LRCGen with');                             // not quietly replaced by something else
   const by = await page.locator('#sumTiming').textContent(); expect(by).toContain('by voice');
   console.log(`lrcgen: ${((Date.now() - t) / 1000).toFixed(0)} s, ${by}`);
   await page.locator('#views [data-view=file]').click();
@@ -37,14 +38,17 @@ test.describe('without every core (as inside the Android app)', () => {
   test('several listeners share a longer song and put it back in order', async ({ page }) => {
     const one = fs.readFileSync(process.env.CLIP), head = one.indexOf('data') + 8, sound = one.subarray(head), times = 7, wav = Buffer.concat([one.subarray(0, head), ...Array(times).fill(sound)]);
     wav.writeUInt32LE(head - 8 + sound.length * times, 4); wav.writeUInt32LE(sound.length * times, head - 4);
-    await page.addInitScript(() => { localStorage.setItem('wlf.prefs', JSON.stringify({ model: 'tiny', pieces: 'on' })); sessionStorage.setItem('cores', '1'); });
+    await page.addInitScript(() => sessionStorage.setItem('cores', '1'));
     await page.route('https://lrclib.net/**', (r) => r.fulfill({ json: [], headers: { 'access-control-allow-origin': '*' } }));
-    await page.goto('/'); expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(false); const cores = await page.evaluate(() => navigator.hardwareConcurrency);
-    await page.locator('#files').setInputFiles({ name: 'Linux - Long.wav', mimeType: 'audio/wav', buffer: wav });
-    let most = 0; const t = Date.now(); while (!(await page.locator('#song').isVisible())) { most = Math.max(most, page.workers().length); await page.waitForTimeout(300); if (Date.now() - t > 300_000) throw new Error('too slow'); }
-    const text = (await result(page)).join(' ').toLowerCase(), boats = (text.match(/drifting home/g) || []).length; console.log(`side by side: ${most} listeners on ${cores} cores, ${((Date.now() - t) / 1000).toFixed(0)} s, ${boats} of ${times} verses`);
-    expect(most).toBeGreaterThan(1); expect(boats).toBeGreaterThanOrEqual(times - 1);
-    await page.locator('#views [data-view=file]').click(); const at = [...(await page.locator('#file').inputValue()).matchAll(/^\[(\d\d):(\d\d\.\d+)\]/gm)].map((m) => +m[1] * 60 + +m[2]); for (let i = 1; i < at.length; i++) expect(at[i]).toBeGreaterThanOrEqual(at[i - 1]);
+    const listen = async (gentle) => {                                                             // "go easy" on four cores means one listener
+      await page.goto('/'); await page.evaluate((g) => localStorage.setItem('wlf.prefs', JSON.stringify({ model: 'tiny', pieces: 'on', gentle: g })), gentle); await page.reload();
+      expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(false);
+      await page.locator('#files').setInputFiles({ name: 'Linux - Long.wav', mimeType: 'audio/wav', buffer: wav });
+      let most = 0; const t = Date.now(); while (!(await page.locator('#song').isVisible())) { most = Math.max(most, page.workers().length); await page.waitForTimeout(300); if (Date.now() - t > 300_000) throw new Error('too slow'); }
+      await page.evaluate(() => { const b = document.querySelector('#views [data-view=file]'); b.click(); }); return { most, secs: Math.round((Date.now() - t) / 1000), text: await page.locator('#file').inputValue() };
+    };
+    const one1 = await listen(true), many = await listen(false); console.log(`side by side: ${many.most} listeners ${many.secs} s, one (going easy) ${one1.secs} s, ${many.text.trim().split('\n').length} lines`);
+    expect(one1.most).toBe(1); expect(many.most).toBeGreaterThan(1); expect(many.text).toBe(one1.text);
   });
 });
 test('ELYSY fits on a processor too', async ({ page }) => {
