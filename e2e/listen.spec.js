@@ -35,8 +35,8 @@ test('LRCGen takes the music away and times every word', async ({ page }) => {
 test.describe('without every core (as inside the Android app)', () => {
   test.use({ serviceWorkers: 'block' });
   test('several listeners share a longer song and put it back in order', async ({ page }) => {
-    const one = fs.readFileSync(process.env.CLIP), sound = one.subarray(44), times = 7, wav = Buffer.concat([one.subarray(0, 44), ...Array(times).fill(sound)]);
-    wav.writeUInt32LE(36 + sound.length * times, 4); wav.writeUInt32LE(sound.length * times, one.indexOf('data') + 4);
+    const one = fs.readFileSync(process.env.CLIP), head = one.indexOf('data') + 8, sound = one.subarray(head), times = 7, wav = Buffer.concat([one.subarray(0, head), ...Array(times).fill(sound)]);
+    wav.writeUInt32LE(head - 8 + sound.length * times, 4); wav.writeUInt32LE(sound.length * times, head - 4);
     await page.addInitScript(() => { localStorage.setItem('wlf.prefs', JSON.stringify({ model: 'tiny', pieces: 'on' })); sessionStorage.setItem('cores', '1'); });
     await page.route('https://lrclib.net/**', (r) => r.fulfill({ json: [], headers: { 'access-control-allow-origin': '*' } }));
     await page.goto('/'); expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(false); const cores = await page.evaluate(() => navigator.hardwareConcurrency);
